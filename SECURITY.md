@@ -1,21 +1,30 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Only the latest release of CodeNext Launcher receives security fixes. The Launcher updates itself, so most users are on it already.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Please do not open a public issue for a security problem.
 
-Use this section to tell people how to report a vulnerability.
+Report it privately through GitHub: go to the **Security** tab of this repository and choose **Report a vulnerability** ([private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)).
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Include what you found, how to reproduce it, the Launcher version, and your Windows version.
+
+You can expect an acknowledgement within a few days. Once a fix is released we are happy to credit you, if you want.
+
+## Scope
+
+In scope:
+
+- The Launcher itself (`src-tauri/` and `ui/`), including launching apps and files, the self-update flow and the install of CodeNext app updates.
+- How the Launcher handles its local data (`library.json`, `install-id`).
+
+Out of scope for this repository: the CodeNext server and website, and the other CodeNext apps. Report those privately in the same way, through the relevant CodeNext repository.
+
+## Design notes relevant to security
+
+- Self-updates are applied only if the downloaded `.exe` matches the published `.sha256` file.
+- The Launcher stores your library only on your computer.
+- The optional anonymous ping sends a random UUID that is not derived from anything on the PC; the server keeps only an HMAC of it, without IP. It can be turned off in Settings.

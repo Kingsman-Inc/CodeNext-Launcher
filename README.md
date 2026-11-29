@@ -1,31 +1,69 @@
 # CodeNext Launcher
 
-Launcher de apps em Rust (Tauri 2) com a identidade visual CodeNext.
+One home for every app and game on your PC. Organize, launch and update them, see how long you use each one, get recommended graphics settings per game, and ask the built-in assistant to open apps for you.
 
-- `src-tauri/` — núcleo Rust: guarda a biblioteca em `%APPDATA%\CodeNext Launcher\library.json`, verifica caminhos e abre apps/ficheiros/URLs.
-- `ui/` — interface (HTML/CSS/JS sem dependências). `data.js` tem as categorias e as apps iniciais.
+Open source (MIT) and private: your library stays on your computer.
 
-## Compilar
+Built with Rust and [Tauri 2](https://tauri.app). Windows 10 (1809+) and Windows 11, 64-bit.
+
+## Features
+
+- **Library**: organize apps, games and files by category, and launch them from one place.
+- **Playtime**: see how long you use each app.
+- **Graphics settings**: recommended settings per game for your hardware.
+- **Assistant**: ask it to open apps for you ("Open Zyntra and Vibri").
+- **Updates**: the Launcher updates itself and detects updates for the CodeNext apps you have installed (Zyntra, Kelvio, Vibri), then installs them.
+- **Portable mode**: put a `portable.flag` file next to the `.exe` and the data stays in a `data\` folder beside it.
+
+## Download
+
+Get the portable `.zip` from the [CodeNext website](https://www.thecodenext.com/apps/codenext-launcher), or from the `codenext-launcher-desktop-v*` releases of [Kingsman-Inc/CodeNest](https://github.com/Kingsman-Inc/CodeNest/releases).
+
+## Privacy
+
+- Your library is stored locally in `%APPDATA%\CodeNext Launcher\library.json` (or in `data\` in portable mode). It is never uploaded.
+- The only network traffic is the update check against the CodeNext server and, optionally, an anonymous device ping. The ping is a random UUID kept in `%LOCALAPPDATA%\CodeNext\install-id`, not derived from anything on your PC. The server stores only an HMAC of it, with no IP address, to count active devices. You can turn it off in Settings.
+- Self-updates are only applied when the downloaded `.exe` matches its published SHA-256.
+
+## Project layout
+
+- `src-tauri/`: Rust core. Stores the library, checks paths, opens apps, files and URLs, talks to the CodeNext server, and runs updates.
+- `ui/`: the interface, plain HTML, CSS and JS with no dependencies. `data.js` holds the categories and starter apps; `i18n.js` holds the translations (English by default).
+
+## Build
 
 ```
 cd src-tauri
-cargo build --release          # precisa das MSVC Build Tools (C++)
-# ou, sem Visual Studio C++:
+cargo build --release          # needs the MSVC Build Tools (C++)
+# or, without Visual Studio C++:
 cargo +stable-x86_64-pc-windows-gnu build --release
 ```
 
-Executável: `src-tauri/target/release/codenext-launcher.exe`.
+Output: `src-tauri/target/release/codenext-launcher.exe`.
 
-## Servidor CodeNext (atualizações e ligação)
+A GNU build needs `WebView2Loader.dll` next to the `.exe`. An MSVC build links it statically.
 
-O Launcher fala com o servidor central da CodeNext (`codenest-server-production.up.railway.app`), o mesmo das outras apps:
+## CodeNext server
 
-- **Atualizações**: canal `codenext-launcher/desktop`. As releases ficam no repositório `Kingsman-Inc/CodeNest` com a tag `codenext-launcher-desktop-vX.Y.Z` e três ficheiros: `CodeNext-Launcher-X.Y.Z.exe` (usado na auto-atualização), `CodeNext-Launcher-X.Y.Z.exe.sha256` (o Launcher só aplica o `.exe` se o SHA-256 bater) e `CodeNext-Launcher-X.Y.Z-portable.zip` (o download do site).
-- **Ligação visível**: Definições › Sobre › "Ligação ao servidor CodeNext" mostra o estado, a latência, a versão publicada e o registo deste dispositivo.
-- **Registo anónimo** (pode desligar-se nas mesmas Definições): um UUID aleatório em `%LOCALAPPDATA%\CodeNext\install-id`, que não deriva de nada do PC. O servidor guarda só um HMAC dele, sem IP, para contar dispositivos ativos.
+The Launcher talks to the central CodeNext server (`codenest-server-production.up.railway.app`), the same one the other CodeNext apps use.
 
-## Publicar uma versão
+- **Updates**: channel `codenext-launcher/desktop`. Releases live in `Kingsman-Inc/CodeNest` with the tag `codenext-launcher-desktop-vX.Y.Z` and three files: `CodeNext-Launcher-X.Y.Z.exe` (used for self-update), `CodeNext-Launcher-X.Y.Z.exe.sha256` and `CodeNext-Launcher-X.Y.Z-portable.zip` (the website download).
+- **Visible connection**: Settings › About › "CodeNext server connection" shows the status, latency, published version and this device's registration.
 
-1. Subir a versão em `src-tauri/Cargo.toml` e `src-tauri/tauri.conf.json`; compilar (`cargo build --release`).
-2. Criar o zip portátil (a pasta `CodeNext Launcher` com o `.exe` renomeado, `WebView2Loader.dll`, `Install.ps1`, `Instalar.cmd` e `README.txt`) e o `.sha256` do `.exe` (`certutil -hashfile <exe> SHA256`).
+## Publishing a release
+
+1. Bump the version in `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, then build (`cargo build --release`).
+2. Create the portable zip (a `CodeNext Launcher` folder with the renamed `.exe`, `WebView2Loader.dll`, `Install.ps1`, `Instalar.cmd` and `README.txt`) and the `.exe` checksum (`certutil -hashfile <exe> SHA256`).
 3. `gh release create codenext-launcher-desktop-vX.Y.Z <exe> <exe.sha256> <zip> --repo Kingsman-Inc/CodeNest`.
+
+## Contributing
+
+Issues and pull requests are welcome. Keep changes focused, and test the Launcher on Windows before opening a PR. For security problems, see [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+## Security
+
+See [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
