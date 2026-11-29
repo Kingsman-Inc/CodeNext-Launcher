@@ -357,12 +357,17 @@
             <div class="sm-card">
               <dl class="sm-stats" id="about-stats"></dl>
             </div>
+            <h3 class="sm-h">Ligação ao servidor CodeNext</h3>
+            <div class="sm-card" id="srv-link"></div>
+            <div class="sm-card" style="margin-top:10px">
+              <label class="sm-row"><span class="sm-txt"><b>Registar este dispositivo (anónimo)</b><small>Ao abrir, o Launcher avisa o servidor da CodeNext que existe, com um identificador aleatório que não deriva de nada do teu PC. O servidor guarda só um HMAC dele, sem IP, para contar dispositivos ativos.</small></span><input type="checkbox" class="sw-in" role="switch" id="s-srvping" aria-label="Registar este dispositivo de forma anónima" /><span class="tog" aria-hidden="true"></span></label>
+            </div>
             <h3 class="sm-h">Atualizações do Launcher</h3>
             <div class="sm-card" id="self-upd"></div>
             <div class="sm-card" style="margin-top:10px">
               <label class="sm-row"><span class="sm-txt"><b>Procurar atualizações automaticamente</b><small>Ao abrir e de 12 em 12 horas. Só pergunta ao servidor da CodeNext qual é a versão mais recente.</small></span><input type="checkbox" class="sw-in" role="switch" id="s-autoupd" /><span class="tog" aria-hidden="true"></span></label>
             </div>
-            <p class="sm-p">A biblioteca e as opções ficam guardadas só neste computador, em <code>%APPDATA%\CodeNext Launcher</code>. Nada é enviado para fora, exceto os pedidos à loja da Steam para os nomes dos DLC.</p>
+            <p class="sm-p">A biblioteca e as opções ficam guardadas só neste computador, em <code>%APPDATA%\CodeNext Launcher</code>. Fora disso, só há pedidos à loja da Steam (nomes dos DLC), ao winget e ao servidor da CodeNext (versões das apps e o registo anónimo acima, que podes desligar).</p>
           </section>
         </div>
       </form>

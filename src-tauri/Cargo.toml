@@ -1,6 +1,6 @@
 [package]
 name = "codenext-launcher"
-version = "1.1.0"
+version = "1.2.0"
 description = "CodeNext Launcher — biblioteca de apps organizada por categorias"
 edition = "2021"
 

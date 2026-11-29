@@ -2989,6 +2989,120 @@ fn app_version() -> String {
     APP_VERSION.to_string()
 }
 
+// ---------------------------------------------------------------------------
+// Ligação ao servidor CodeNext: estado visível nas Definições + registo anónimo do dispositivo
+// ---------------------------------------------------------------------------
+
+const SERVER_APP: &str = "codenext-launcher";
+
+fn is_uuid_v4(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 36
+        && [8, 13, 18, 23].iter().all(|&i| b[i] == b'-')
+        && b[14] == b'4'
+        && matches!(b[19], b'8' | b'9' | b'a' | b'b')
+        && b.iter().enumerate().all(|(i, c)| [8, 13, 18, 23].contains(&i) || c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+}
+
+/// Identificador ANÓNIMO deste dispositivo (UUID aleatório em %LOCALAPPDATA%\CodeNext\install-id, partilhado com
+/// o instalador CodeNext). Não deriva de nada do PC. O servidor guarda só um HMAC dele.
+fn install_id() -> Option<String> {
+    let dir = env_dir("LOCALAPPDATA")?.join("CodeNext");
+    let file = dir.join("install-id");
+    if let Ok(t) = fs::read_to_string(&file) {
+        let t = t.trim().to_lowercase();
+        if is_uuid_v4(&t) {
+            return Some(t);
+        }
+    }
+    let o = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", "[guid]::NewGuid().ToString()"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let id = String::from_utf8_lossy(&o.stdout).trim().to_lowercase();
+    if !is_uuid_v4(&id) {
+        return None;
+    }
+    let _ = fs::create_dir_all(&dir);
+    let _ = fs::write(&file, &id);
+    Some(id)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServerLink {
+    online: bool,
+    origin: String,
+    channel: String,
+    /// Versão do Launcher mais recente publicada no servidor (vazio se ainda não há).
+    published: String,
+    rtt_ms: u64,
+    /// O servidor aceitou o registo anónimo deste dispositivo (204).
+    registered: bool,
+    /// Começo do identificador anónimo (o resto não se mostra).
+    id_short: String,
+    error: String,
+}
+
+/// Testa a ligação ao servidor CodeNext (e, se `ping`, regista este dispositivo de forma anónima).
+#[tauri::command]
+async fn server_link(ping: bool) -> ServerLink {
+    let origin = update_origin();
+    let mut out = ServerLink {
+        online: false,
+        origin: origin.clone(),
+        channel: format!("{SERVER_APP}/desktop"),
+        published: String::new(),
+        rtt_ms: 0,
+        registered: false,
+        id_short: String::new(),
+        error: String::new(),
+    };
+    let t0 = Instant::now();
+    let r = Command::new("curl.exe")
+        .args(["-sS", "--max-time", "12", "-w", "\n%{http_code}", &format!("{origin}{UPDATE_PATH}/latest")])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    out.rtt_ms = t0.elapsed().as_millis() as u64;
+    let Ok(o) = r else {
+        out.error = "Sem ligação à internet".into();
+        return out;
+    };
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    let (body, code) = text.rsplit_once('\n').unwrap_or((&text, "0"));
+    match code.trim() {
+        "200" => {
+            out.online = true;
+            out.published = serde_json::from_str::<serde_json::Value>(body)
+                .ok()
+                .and_then(|v| v["version"].as_str().map(str::to_string))
+                .unwrap_or_default();
+        }
+        "404" => {
+            // O servidor responde, mas o Launcher ainda não tem release publicada.
+            out.online = true;
+            out.error = "O servidor responde, mas ainda não há versão do Launcher publicada".into();
+        }
+        "0" => out.error = "Sem ligação ao servidor da CodeNext".into(),
+        c => out.error = format!("O servidor respondeu {c}"),
+    }
+    if let Some(id) = install_id() {
+        out.id_short = id.chars().take(8).collect();
+        if ping && out.online {
+            let payload = serde_json::json!({ "app": SERVER_APP, "channel": "desktop", "id": id, "version": APP_VERSION }).to_string();
+            let code = Command::new("curl.exe")
+                .args(["-sS", "--max-time", "8", "-o", "NUL", "-w", "%{http_code}", "-X", "POST", "-H", "Content-Type: application/json", "-d", &payload, &format!("{origin}/installs/ping")])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            out.registered = code == "204";
+        }
+    }
+    out
+}
+
 /// Há uma versão mais nova? (None = está atualizada, ou o servidor ainda não tem o Launcher)
 #[tauri::command]
 async fn update_check() -> Result<Option<SelfUpdate>, String> {
@@ -3010,17 +3124,25 @@ async fn update_check() -> Result<Option<SelfUpdate>, String> {
     if version.is_empty() || !version_newer(&version, APP_VERSION) {
         return Ok(None);
     }
-    let url = v["downloadUrl"].as_str().unwrap_or_default().to_string();
-    if !url.starts_with(&origin) {
-        return Err("Endereço de descarga não confiável".into());
+    // O download público do canal é o zip portátil; a app instalada atualiza-se com o .exe da mesma release
+    // (/files/<nome>), conferido pelo SHA-256 do ficheiro .sha256 publicado ao lado dele.
+    if !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return Err("Versão inválida no servidor".into());
     }
+    let file = format!("CodeNext-Launcher-{version}.exe");
+    let url = format!("{origin}{UPDATE_PATH}/files/{file}");
+    let sha256 = http_bytes(&format!("{url}.sha256"), 4096)
+        .and_then(|b| String::from_utf8(b).ok())
+        .and_then(|t| t.split_whitespace().next().map(|h| h.to_lowercase()))
+        .filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()))
+        .ok_or("A release não tem o SHA-256 do ficheiro: a atualização não foi aplicada")?;
     Ok(Some(SelfUpdate {
         current: APP_VERSION.to_string(),
         version,
         notes: v["notes"].as_str().unwrap_or_default().chars().take(2000).collect(),
         download_url: url,
-        sha256: v["sha256"].as_str().unwrap_or_default().to_lowercase(),
-        size: v["size"].as_u64().unwrap_or(0),
+        sha256,
+        size: 0,
     }))
 }
 
@@ -3492,6 +3614,7 @@ fn main() {
             official_shots,
             app_version,
             update_check,
+            server_link,
             update_apply,
             nv_get,
             nv_set,

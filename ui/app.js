@@ -31,6 +31,7 @@ const api = T
       appShots: (slug) => T.core.invoke('official_shots', { slug }),
       version: () => T.core.invoke('app_version'),
       selfCheck: () => T.core.invoke('update_check'),
+      serverLink: (ping) => T.core.invoke('server_link', { ping }),
       selfApply: (url, sha256) => T.core.invoke('update_apply', { url, sha256 }),
       steamFind: (name) => T.core.invoke('steam_find', { name }),
       setLang: (lang) => T.core.invoke('set_language', { lang }),
@@ -112,8 +113,9 @@ const api = T
       cdnArt: async () => ({ hero: null, logo: null, header: null }),
       trailer: async () => null,
       appShots: async () => [],
-      version: async () => '1.1.0',
+      version: async () => '1.2.0',
       selfCheck: async () => null,
+      serverLink: async () => ({ online: false, origin: '', channel: '', published: '', rttMs: 0, registered: false, idShort: '', error: 'Só disponível na app' }),
       selfApply: async () => { throw 'Só disponível na app'; },
       steamFind: async () => null,
       setLang: async () => {},
@@ -156,7 +158,7 @@ const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 const VERSION = 2;
 const DEFAULT_SETTINGS = {
   theme: 'obsidian', accent: '', scale: '1', motion: 'auto', contrast: false, compact: false, desc: true,
-  confirm: false, closeOnLaunch: false, onlinePreviews: true, autoUpdate: true, readyOn: false, readyAsk: true, readyReopen: true, readyForce: false, readyNames: [], aiMode: 'auto', aiModel: '', sort: 'name', layout: 'grid', scope: 'home',
+  confirm: false, closeOnLaunch: false, onlinePreviews: true, autoUpdate: true, serverPing: true, readyOn: false, readyAsk: true, readyReopen: true, readyForce: false, readyNames: [], aiMode: 'auto', aiModel: '', sort: 'name', layout: 'grid', scope: 'home',
 };
 
 let store = { version: VERSION, apps: [], settings: { ...DEFAULT_SETTINGS }, updates: [], updatesAt: 0, ignored: [] };
@@ -918,6 +920,7 @@ function applySettings() {
   $('#s-close').checked = !!s.closeOnLaunch;
   $('#s-shots').checked = !!s.onlinePreviews;
   $('#s-autoupd').checked = s.autoUpdate !== false;
+  $('#s-srvping').checked = s.serverPing !== false;
   $('#s-tray').checked = s.closeToTray !== false;
   $('#s-ron').checked = s.readyOn === true;
   $('#s-rask').checked = s.readyAsk !== false;
@@ -1446,7 +1449,7 @@ function setTab(id) {
   $('.sm-main').scrollTo?.(0, 0);
 }
 async function updateAbout() {
-  let v = selfUpd.version || '1.1.0';
+  let v = selfUpd.version || '1.2.0';
   try { v = await api.version(); selfUpd.version = v; } catch { /* sem versão */ }
   $('#sm-ver').textContent = `CodeNext Launcher v${v}`;
   const total = store.apps.reduce((n, a) => n + a.playtime, 0);
@@ -1459,6 +1462,7 @@ async function updateAbout() {
   ];
   $('#about-stats').innerHTML = rows.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('');
   paintSelfUpd();
+  paintServer();
 }
 function openSettings(tab) {
   setTab(tab || store.settings.tab || 'look');
@@ -1525,7 +1529,7 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => {
 bindRadio('#s-scale', (v) => setSetting('scale', v));
 bindRadio('#s-motion', (v) => setSetting('motion', v));
 bindRadio('#s-lang', (v) => I18N.setLang(v));
-for (const [id, k] of [['#s-contrast', 'contrast'], ['#s-compact', 'compact'], ['#s-desc', 'desc'], ['#s-confirm', 'confirm'], ['#s-close', 'closeOnLaunch'], ['#s-shots', 'onlinePreviews'], ['#s-autoupd', 'autoUpdate'], ['#s-tray', 'closeToTray'], ['#s-ron', 'readyOn'], ['#s-rask', 'readyAsk'], ['#s-rre', 'readyReopen'], ['#s-rforce', 'readyForce']]) {
+for (const [id, k] of [['#s-contrast', 'contrast'], ['#s-compact', 'compact'], ['#s-desc', 'desc'], ['#s-confirm', 'confirm'], ['#s-close', 'closeOnLaunch'], ['#s-shots', 'onlinePreviews'], ['#s-autoupd', 'autoUpdate'], ['#s-srvping', 'serverPing'], ['#s-tray', 'closeToTray'], ['#s-ron', 'readyOn'], ['#s-rask', 'readyAsk'], ['#s-rre', 'readyReopen'], ['#s-rforce', 'readyForce']]) {
   $(id).addEventListener('change', (e) => setSetting(k, e.target.checked));
 }
 $('#btn-reset').addEventListener('click', async () => {
@@ -2697,6 +2701,45 @@ function enterAi() {
 }
 
 
+/* ---------------- Ligação ao servidor CodeNext (visível nas Definições) ---------------- */
+const srv = { info: null, checking: false, at: 0 };
+
+async function checkServer(manual = false) {
+  if (srv.checking) return;
+  srv.checking = true;
+  paintServer();
+  try {
+    srv.info = await api.serverLink(store.settings.serverPing !== false);
+    srv.at = Date.now();
+    if (manual) toast(srv.info.online ? `Ligado ao servidor da CodeNext (${srv.info.rttMs} ms)` : srv.info.error || 'Sem ligação ao servidor', { err: !srv.info.online });
+  } catch (e) {
+    srv.info = { online: false, origin: '', channel: '', published: '', rttMs: 0, registered: false, idShort: '', error: String(e) };
+    if (manual) toast(String(e), { err: true });
+  }
+  srv.checking = false;
+  paintServer();
+}
+
+function paintServer() {
+  const box = $('#srv-link');
+  if (!box) return;
+  const i = srv.info;
+  const when = srv.at ? new Date(srv.at).toLocaleString(I18N.locale, { dateStyle: 'short', timeStyle: 'short' }) : '';
+  const rows = [];
+  if (i) {
+    rows.push(['Servidor', esc(i.origin.replace(/^https?:\/\//, ''))]);
+    rows.push(['Canal de atualizações', esc(i.channel)]);
+    rows.push(['Versão publicada', i.published ? esc(i.published) : '—']);
+    if (i.online) rows.push(['Latência', `${i.rttMs} ms`]);
+    rows.push(['Este dispositivo', store.settings.serverPing === false ? 'Registo desligado' : i.registered ? `Registado${i.idShort ? ` (${esc(i.idShort)}…)` : ''}` : 'Ainda não registado']);
+  }
+  const state = srv.checking ? 'A ligar…' : !i ? 'Ainda sem verificação' : i.online ? 'Ligado ao servidor da CodeNext' : 'Sem ligação';
+  const dot = !i || srv.checking ? '#8a8a96' : i.online ? '#3ecf8e' : '#ef5350';
+  box.innerHTML = `<div class="sm-row"><span class="sm-txt"><b><span aria-hidden="true" style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${dot};margin-right:8px"></span>${state}</b><small>${esc((i && i.error) || (when ? `Última verificação: ${when}.` : 'Verifica ao abrir e de 12 em 12 horas.'))}</small></span><button type="button" class="btn ghost small" data-srvlink="check" ${srv.checking ? 'disabled' : ''}>Testar ligação</button></div>`
+    + (rows.length ? `<dl class="sm-stats">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : '');
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-srvlink]')) checkServer(true); });
+
 /* ---------------- Atualização do próprio Launcher ---------------- */
 const selfUpd = { info: null, checking: false, at: 0, err: '', applying: false, version: '' };
 
@@ -3258,6 +3301,8 @@ function playIntro() {
   store.apps.forEach(ensureCdnArt);
   store.apps.forEach(ensureAppShots);
   setTimeout(() => { if (store.settings.autoUpdate !== false) checkSelfUpdate(false); }, 9000);
+  setTimeout(() => checkServer(false), 4000);
+  setInterval(() => checkServer(false), 12 * 3600e3);
   setInterval(() => { if (store.settings.autoUpdate !== false) checkSelfUpdate(false); }, 12 * 3600e3);
   queueWatch();
   window.Extras?.init();
