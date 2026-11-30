@@ -30,7 +30,7 @@ const api = T
       trailer: (appid) => T.core.invoke('steam_trailer', { appid }),
       appShots: (slug) => T.core.invoke('official_shots', { slug }),
       version: () => T.core.invoke('app_version'),
-      selfCheck: () => T.core.invoke('update_check', { beta: betaOn() }),
+      selfCheck: () => T.core.invoke('update_check', { beta: betaOn(), community: communityOn() }),
       serverLink: (ping) => T.core.invoke('server_link', { ping }),
       selfApply: (url, sha256) => T.core.invoke('update_apply', { url, sha256 }),
       steamFind: (name) => T.core.invoke('steam_find', { name }),
@@ -158,7 +158,7 @@ const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 const VERSION = 2;
 const DEFAULT_SETTINGS = {
   theme: 'obsidian', accent: '', scale: '1', motion: 'auto', contrast: false, compact: false, desc: true,
-  confirm: false, closeOnLaunch: false, onlinePreviews: true, autoUpdate: true, serverPing: true, betaUpdates: false, readyOn: false, readyAsk: true, readyReopen: true, readyForce: false, readyNames: [], aiMode: 'auto', aiModel: '', sort: 'name', layout: 'grid', scope: 'home',
+  confirm: false, closeOnLaunch: false, onlinePreviews: true, autoUpdate: true, serverPing: true, betaUpdates: false, communityBuilds: false, readyOn: false, readyAsk: true, readyReopen: true, readyForce: false, readyNames: [], aiMode: 'auto', aiModel: '', sort: 'name', layout: 'grid', scope: 'home',
 };
 
 let store = { version: VERSION, apps: [], settings: { ...DEFAULT_SETTINGS }, updates: [], updatesAt: 0, ignored: [] };
@@ -922,6 +922,7 @@ function applySettings() {
   $('#s-autoupd').checked = s.autoUpdate !== false;
   $('#s-srvping').checked = s.serverPing !== false;
   $('#s-beta').checked = s.betaUpdates === true;
+  $('#s-community').checked = s.communityBuilds === true;
   $('#s-tray').checked = s.closeToTray !== false;
   $('#s-ron').checked = s.readyOn === true;
   $('#s-rask').checked = s.readyAsk !== false;
@@ -1530,10 +1531,16 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => {
 bindRadio('#s-scale', (v) => setSetting('scale', v));
 bindRadio('#s-motion', (v) => setSetting('motion', v));
 bindRadio('#s-lang', (v) => I18N.setLang(v));
-for (const [id, k] of [['#s-contrast', 'contrast'], ['#s-compact', 'compact'], ['#s-desc', 'desc'], ['#s-confirm', 'confirm'], ['#s-close', 'closeOnLaunch'], ['#s-shots', 'onlinePreviews'], ['#s-autoupd', 'autoUpdate'], ['#s-srvping', 'serverPing'], ['#s-beta', 'betaUpdates'], ['#s-tray', 'closeToTray'], ['#s-ron', 'readyOn'], ['#s-rask', 'readyAsk'], ['#s-rre', 'readyReopen'], ['#s-rforce', 'readyForce']]) {
-  $(id).addEventListener('change', (e) => {
-    setSetting(k, e.target.checked);
-    if (k === 'betaUpdates') { checkSelfUpdate(false); checkUpdates(false, false); }
+for (const [id, k] of [['#s-contrast', 'contrast'], ['#s-compact', 'compact'], ['#s-desc', 'desc'], ['#s-confirm', 'confirm'], ['#s-close', 'closeOnLaunch'], ['#s-shots', 'onlinePreviews'], ['#s-autoupd', 'autoUpdate'], ['#s-srvping', 'serverPing'], ['#s-beta', 'betaUpdates'], ['#s-community', 'communityBuilds'], ['#s-tray', 'closeToTray'], ['#s-ron', 'readyOn'], ['#s-rask', 'readyAsk'], ['#s-rre', 'readyReopen'], ['#s-rforce', 'readyForce']]) {
+  $(id).addEventListener('change', async (e) => {
+    const box = e.target;
+    // Builds da comunidade são binários de terceiros: só se ligam depois de a pessoa perceber isso.
+    if (k === 'communityBuilds' && box.checked && !(await confirmDlg('Receber builds da comunidade?', 'São versões do Launcher feitas por pessoas da comunidade a partir do código aberto, não pela CodeNext. Cada uma é analisada e aprovada antes de ser listada, mas isso não é uma garantia de que é segura. Só ligues se confias em quem as faz.'))) {
+      box.checked = false;
+      return;
+    }
+    setSetting(k, box.checked);
+    if (k === 'betaUpdates' || k === 'communityBuilds') { checkSelfUpdate(false); checkUpdates(false, false); }
   });
 }
 $('#btn-reset').addEventListener('click', async () => {
@@ -2746,6 +2753,7 @@ document.addEventListener('click', (e) => { if (e.target.closest('[data-srvlink]
 
 /* ---------------- Atualização do próprio Launcher ---------------- */
 function betaOn() { return store.settings.betaUpdates === true; }
+function communityOn() { return store.settings.communityBuilds === true; }
 
 const selfUpd = { info: null, checking: false, at: 0, err: '', applying: false, version: '' };
 
@@ -2775,6 +2783,7 @@ async function checkSelfUpdate(manual = false) {
 async function applySelfUpdate() {
   const u = selfUpd.info;
   if (!u || selfUpd.applying) return;
+  if (u.channel === 'community' && !(await confirmDlg('Instalar uma build da comunidade?', 'Esta versão não foi feita pela CodeNext: é de uma pessoa da comunidade. Vai substituir o teu Launcher por ela. Continuar?'))) return;
   selfUpd.applying = true;
   paintSelfUpd();
   toast(`A descarregar o Launcher ${u.version}…`);
@@ -2797,8 +2806,9 @@ function paintSelfUpd() {
   const u = selfUpd.info;
   const when = selfUpd.at ? `Última verificação: ${new Date(selfUpd.at).toLocaleString(I18N.locale, { dateStyle: 'short', timeStyle: 'short' })}.` : '';
   box.innerHTML = u
-    ? `<div class="sm-row"><span class="sm-txt"><b>Nova versão: ${esc(u.version)}</b><small>Estás na ${esc(u.current)}. ${esc(when)}</small></span><button type="button" class="btn primary small" data-selfupd="apply" ${selfUpd.applying ? 'disabled' : ''}>${selfUpd.applying ? 'A atualizar…' : 'Atualizar agora'}</button></div>
+    ? `<div class="sm-row"><span class="sm-txt"><b>Nova versão: ${esc(u.version)}${u.channel === 'beta' ? ' <span class="pill">beta</span>' : u.channel === 'community' ? ' <span class="pill">comunidade</span>' : ''}</b><small>Estás na ${esc(u.current)}. ${esc(when)}</small></span><button type="button" class="btn primary small" data-selfupd="apply" ${selfUpd.applying ? 'disabled' : ''}>${selfUpd.applying ? 'A atualizar…' : 'Atualizar agora'}</button></div>
        ${u.notes ? `<div class="sm-notes"><b>Novidades</b>${mdLite(u.notes)}</div>` : ''}
+       ${u.channel === 'community' ? '<p class="hint sm-pad">Build da comunidade: feita por uma pessoa da comunidade a partir do código aberto, não pela CodeNext. Foi analisada e aprovada, mas isso não é uma garantia. Para voltar à oficial, desliga esta opção e reinstala a estável.</p>' : ''}
        <p class="hint sm-pad">A app descarrega o ficheiro, confere-o${u.sha256 ? ' (SHA‑256)' : ''}, substitui-se a si própria e reinicia. A biblioteca e a IA não são tocadas.</p>`
     : `<div class="sm-row"><span class="sm-txt"><b>${selfUpd.checking ? 'A procurar…' : 'O Launcher está atualizado'}</b><small>${esc(selfUpd.err || when || 'Ainda sem verificação.')}</small></span><button type="button" class="btn ghost small" data-selfupd="check" ${selfUpd.checking ? 'disabled' : ''}>Procurar agora</button></div>`;
 }
