@@ -13,6 +13,7 @@ Built with Rust and [Tauri 2](https://tauri.app). Windows 10 (1809+) and Windows
 - **Graphics settings**: recommended settings per game for your hardware.
 - **Assistant**: ask it to open apps for you ("Open Zyntra and Vibri").
 - **Updates**: the Launcher updates itself and detects updates for the CodeNext apps you have installed (Zyntra, Kelvio, Vibri), then installs them.
+- **Beta versions** (opt-in): turn on Settings › Launcher updates › "Get beta versions" to also get betas of the Launcher and of the CodeNext apps you have installed. Off by default.
 - **Portable mode**: put a `portable.flag` file next to the `.exe` and the data stays in a `data\` folder beside it.
 
 ## Download
@@ -48,6 +49,7 @@ A GNU build needs `WebView2Loader.dll` next to the `.exe`. An MSVC build links i
 The Launcher talks to the central CodeNext server (`codenest-server-production.up.railway.app`), the same one the other CodeNext apps use.
 
 - **Updates**: channel `codenext-launcher/desktop`. Releases live in `Kingsman-Inc/CodeNest` with the tag `codenext-launcher-desktop-vX.Y.Z` and three files: `CodeNext-Launcher-X.Y.Z.exe` (used for self-update), `CodeNext-Launcher-X.Y.Z.exe.sha256` and `CodeNext-Launcher-X.Y.Z-portable.zip` (the website download).
+- **Beta channel**: the same API on the beta server (`codenest-server-beta-production.up.railway.app`), with tags `codenext-launcher-desktop-beta-vX.Y.Z-beta.N` (pre-releases with the same three files). The Launcher only asks it when beta versions are turned on, and only trusts download links from the two CodeNext servers.
 - **Visible connection**: Settings › About › "CodeNext server connection" shows the status, latency, published version and this device's registration.
 
 ## Publishing a release

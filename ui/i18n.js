@@ -341,6 +341,8 @@
     'Ainda não registado': 'Not registered yet',
     'Registado': 'Registered',
     'Atualizações do Launcher': 'Launcher updates',
+    'Receber versões beta': 'Get beta versions',
+    'Procura também as versões beta do Launcher e das apps CodeNext que tens instaladas (Zyntra, Kelvio, Vibri). As betas podem ter erros; desligas quando quiseres e voltas às versões estáveis na atualização seguinte.': 'Also look for beta versions of the Launcher and of the CodeNext apps you have installed (Zyntra, Kelvio, Vibri). Betas can have bugs; turn it off any time and you go back to stable versions with the next update.',
     'Procurar atualizações automaticamente': 'Check for updates automatically',
     'Ao abrir e de 12 em 12 horas. Só pergunta ao servidor da CodeNext qual é a versão mais recente.': 'On launch and every 12 hours. It only asks the CodeNext server which version is the latest.',
     'A biblioteca e as opções ficam guardadas só neste computador, em': 'Your library and settings are stored only on this computer, in',

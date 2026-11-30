@@ -15,9 +15,9 @@ const api = T
       reveal: (target) => T.core.invoke('reveal', { target }),
       scan: () => T.core.invoke('scan_apps'),
       images: (items) => T.core.invoke('load_images', { items }),
-      updates: (winget) => T.core.invoke('check_updates', { winget }),
+      updates: (winget) => T.core.invoke('check_updates', { winget, beta: betaOn() }),
       upgrade: (id) => T.core.invoke('winget_upgrade', { id }),
-      cnUpdate: (slug) => T.core.invoke('codenext_update', { slug }),
+      cnUpdate: (slug) => T.core.invoke('codenext_update', { slug, beta: betaOn() }),
       dlc: (appid, installed) => T.core.invoke('steam_dlc', { appid, installed }),
       watch: (items) => T.core.invoke('set_watch', { items }),
       hardware: () => T.core.invoke('hardware_info'),
@@ -30,7 +30,7 @@ const api = T
       trailer: (appid) => T.core.invoke('steam_trailer', { appid }),
       appShots: (slug) => T.core.invoke('official_shots', { slug }),
       version: () => T.core.invoke('app_version'),
-      selfCheck: () => T.core.invoke('update_check'),
+      selfCheck: () => T.core.invoke('update_check', { beta: betaOn() }),
       serverLink: (ping) => T.core.invoke('server_link', { ping }),
       selfApply: (url, sha256) => T.core.invoke('update_apply', { url, sha256 }),
       steamFind: (name) => T.core.invoke('steam_find', { name }),
@@ -158,7 +158,7 @@ const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 const VERSION = 2;
 const DEFAULT_SETTINGS = {
   theme: 'obsidian', accent: '', scale: '1', motion: 'auto', contrast: false, compact: false, desc: true,
-  confirm: false, closeOnLaunch: false, onlinePreviews: true, autoUpdate: true, serverPing: true, readyOn: false, readyAsk: true, readyReopen: true, readyForce: false, readyNames: [], aiMode: 'auto', aiModel: '', sort: 'name', layout: 'grid', scope: 'home',
+  confirm: false, closeOnLaunch: false, onlinePreviews: true, autoUpdate: true, serverPing: true, betaUpdates: false, readyOn: false, readyAsk: true, readyReopen: true, readyForce: false, readyNames: [], aiMode: 'auto', aiModel: '', sort: 'name', layout: 'grid', scope: 'home',
 };
 
 let store = { version: VERSION, apps: [], settings: { ...DEFAULT_SETTINGS }, updates: [], updatesAt: 0, ignored: [] };
@@ -921,6 +921,7 @@ function applySettings() {
   $('#s-shots').checked = !!s.onlinePreviews;
   $('#s-autoupd').checked = s.autoUpdate !== false;
   $('#s-srvping').checked = s.serverPing !== false;
+  $('#s-beta').checked = s.betaUpdates === true;
   $('#s-tray').checked = s.closeToTray !== false;
   $('#s-ron').checked = s.readyOn === true;
   $('#s-rask').checked = s.readyAsk !== false;
@@ -1529,8 +1530,11 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => {
 bindRadio('#s-scale', (v) => setSetting('scale', v));
 bindRadio('#s-motion', (v) => setSetting('motion', v));
 bindRadio('#s-lang', (v) => I18N.setLang(v));
-for (const [id, k] of [['#s-contrast', 'contrast'], ['#s-compact', 'compact'], ['#s-desc', 'desc'], ['#s-confirm', 'confirm'], ['#s-close', 'closeOnLaunch'], ['#s-shots', 'onlinePreviews'], ['#s-autoupd', 'autoUpdate'], ['#s-srvping', 'serverPing'], ['#s-tray', 'closeToTray'], ['#s-ron', 'readyOn'], ['#s-rask', 'readyAsk'], ['#s-rre', 'readyReopen'], ['#s-rforce', 'readyForce']]) {
-  $(id).addEventListener('change', (e) => setSetting(k, e.target.checked));
+for (const [id, k] of [['#s-contrast', 'contrast'], ['#s-compact', 'compact'], ['#s-desc', 'desc'], ['#s-confirm', 'confirm'], ['#s-close', 'closeOnLaunch'], ['#s-shots', 'onlinePreviews'], ['#s-autoupd', 'autoUpdate'], ['#s-srvping', 'serverPing'], ['#s-beta', 'betaUpdates'], ['#s-tray', 'closeToTray'], ['#s-ron', 'readyOn'], ['#s-rask', 'readyAsk'], ['#s-rre', 'readyReopen'], ['#s-rforce', 'readyForce']]) {
+  $(id).addEventListener('change', (e) => {
+    setSetting(k, e.target.checked);
+    if (k === 'betaUpdates') { checkSelfUpdate(false); checkUpdates(false, false); }
+  });
 }
 $('#btn-reset').addEventListener('click', async () => {
   dlgSet.close();
@@ -2741,6 +2745,8 @@ function paintServer() {
 document.addEventListener('click', (e) => { if (e.target.closest('[data-srvlink]')) checkServer(true); });
 
 /* ---------------- Atualização do próprio Launcher ---------------- */
+function betaOn() { return store.settings.betaUpdates === true; }
+
 const selfUpd = { info: null, checking: false, at: 0, err: '', applying: false, version: '' };
 
 async function checkSelfUpdate(manual = false) {

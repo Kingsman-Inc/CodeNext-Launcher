@@ -636,7 +636,7 @@ mod tests {
 
     #[test]
     fn launch_with_options() {
-        launch_ex(LaunchOpts { target: r"C:\Windows\System32\ping.exe".into(), args: "-n 12 127.0.0.1".into(), admin: false, prio: "high".into(), affinity: "0-1".into(), dir: String::new() }).unwrap();
+        tauri::async_runtime::block_on(launch_ex(LaunchOpts { target: r"C:\Windows\System32\ping.exe".into(), args: "-n 12 127.0.0.1".into(), admin: false, prio: "high".into(), affinity: "0-1".into(), dir: String::new() })).unwrap();
         thread::sleep(Duration::from_secs(5));
         let o = Command::new("powershell").args(["-NoProfile", "-Command", "$p = Get-Process ping -ErrorAction SilentlyContinue | Sort-Object StartTime -Descending | Select -First 1; \"$($p.PriorityClass)|$($p.ProcessorAffinity)|$($p.StartInfo.Arguments)\""]).output().unwrap();
         let t = String::from_utf8_lossy(&o.stdout).to_string();

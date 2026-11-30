@@ -1055,7 +1055,7 @@ fn parse_winget(out: &str) -> Vec<Upd> {
 }
 
 #[tauri::command]
-async fn check_updates(winget: bool) -> Vec<Upd> {
+async fn check_updates(winget: bool, beta: Option<bool>) -> Vec<Upd> {
     let mut out = vec![];
     let mut found = vec![];
     scan_steam(&mut found);
@@ -1068,7 +1068,7 @@ async fn check_updates(winget: bool) -> Vec<Upd> {
             to: String::new(),
         });
     }
-    out.extend(codenext_updates());
+    out.extend(codenext_updates(beta.unwrap_or(false)));
     if winget {
         if let Ok(o) = Command::new("winget")
             .args(["upgrade", "--accept-source-agreements"])
@@ -1118,10 +1118,10 @@ fn exe_version(p: &Path) -> Option<String> {
     if v.is_empty() || !v.chars().next().is_some_and(|c| c.is_ascii_digit()) { None } else { Some(v) }
 }
 
-/// Última versão publicada de uma app CodeNext (None se o servidor não a tem ou não responde).
-fn cn_latest(slug: &str) -> Option<serde_json::Value> {
+/// Última versão publicada de uma app num servidor (None se não a tem ou não responde).
+fn feed_latest(origin: &str, slug: &str) -> Option<serde_json::Value> {
     let o = Command::new("curl.exe")
-        .args(["-sS", "--max-time", "12", "-w", "\n%{http_code}", &format!("{}/updates/{slug}/desktop/latest", update_origin())])
+        .args(["-sS", "--max-time", "12", "-w", "\n%{http_code}", &format!("{origin}/updates/{slug}/desktop/latest")])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
@@ -1133,11 +1133,27 @@ fn cn_latest(slug: &str) -> Option<serde_json::Value> {
     serde_json::from_str(body).ok()
 }
 
-fn codenext_updates() -> Vec<Upd> {
+/// Versão a oferecer: a estável; com `beta_on`, a mais alta entre a beta e a estável.
+/// Devolve também o servidor de onde veio (o endereço de descarga tem de ser desse servidor).
+fn pick_latest(stable: Option<serde_json::Value>, beta: Option<serde_json::Value>, beta_on: bool) -> Option<(serde_json::Value, String)> {
+    let ver = |v: &serde_json::Value| v["version"].as_str().unwrap_or_default().to_string();
+    match (stable, beta) {
+        (Some(s), Some(b)) if beta_on && version_newer(&ver(&b), &ver(&s)) => Some((b, beta_origin())),
+        (Some(s), _) => Some((s, update_origin())),
+        (None, Some(b)) if beta_on => Some((b, beta_origin())),
+        _ => None,
+    }
+}
+
+fn cn_latest(slug: &str, beta: bool) -> Option<(serde_json::Value, String)> {
+    pick_latest(feed_latest(&update_origin(), slug), if beta { feed_latest(&beta_origin(), slug) } else { None }, beta)
+}
+
+fn codenext_updates(beta: bool) -> Vec<Upd> {
     let mut out = vec![];
     for (slug, name, exe) in cn_installed() {
         let Some(cur) = exe_version(&exe) else { continue };
-        let Some(v) = cn_latest(&slug) else { continue };
+        let Some((v, _)) = cn_latest(&slug, beta) else { continue };
         let latest = v["version"].as_str().unwrap_or_default().to_string();
         if !latest.is_empty() && version_newer(&latest, &cur) {
             out.push(Upd { kind: "codenext", id: slug, name, from: cur, to: latest });
@@ -1157,14 +1173,14 @@ fn process_running(image: &str) -> bool {
 
 /// Descarrega o instalador da versão nova (do servidor da CodeNext), confere-o e instala-o em silêncio.
 #[tauri::command]
-async fn codenext_update(slug: String) -> Result<(), String> {
+async fn codenext_update(slug: String, beta: Option<bool>) -> Result<(), String> {
     let (_, name, exe) = cn_installed().into_iter().find(|(s, _, _)| *s == slug).ok_or("App não instalada")?;
     if process_running(&format!("{name}.exe")) {
         return Err(format!("Fecha o {name} primeiro para o poder atualizar"));
     }
-    let v = cn_latest(&slug).ok_or("O servidor de atualizações não respondeu")?;
+    let (v, origin) = cn_latest(&slug, beta.unwrap_or(false)).ok_or("O servidor de atualizações não respondeu")?;
     let url = v["downloadUrl"].as_str().unwrap_or_default().to_string();
-    if !url.starts_with(&update_origin()) {
+    if !url.starts_with(&format!("{origin}/")) {
         return Err("Endereço de descarga não confiável".into());
     }
     let sha = v["sha256"].as_str().unwrap_or_default().to_lowercase();
@@ -2958,19 +2974,57 @@ fn update_origin() -> String {
     }
 }
 
-/// 1.10.0 > 1.9.3 ; ignora sufixos (-beta).
+const BETA_ORIGIN: &str = "https://codenest-server-beta-production.up.railway.app";
+
+/// Servidor beta (mesma API do de produção, só com as pré-versões). Só os testes podem apontar para 127.0.0.1.
+fn beta_origin() -> String {
+    match std::env::var("CODENEXT_BETA_BASE") {
+        Ok(v) if v.starts_with("http://127.0.0.1:") => v.trim_end_matches('/').to_string(),
+        _ => BETA_ORIGIN.to_string(),
+    }
+}
+
+/// O endereço de descarga tem de ser do servidor de produção ou do beta (nunca de outro sítio).
+fn trusted_origin(url: &str) -> bool {
+    url.starts_with(&format!("{}/", update_origin())) || url.starts_with(&format!("{}/", beta_origin()))
+}
+
+/// 1.10.0 > 1.9.3 ; 1.0.2 > 1.0.2-beta.3 > 1.0.2-beta.2 (uma versão estável ganha à beta da mesma versão).
 fn version_newer(a: &str, b: &str) -> bool {
-    let parse = |s: &str| -> Vec<u64> {
-        s.trim_start_matches(['v', 'V']).split(['.', '-', '+']).map_while(|p| p.parse::<u64>().ok()).collect()
-    };
-    let (x, y) = (parse(a), parse(b));
+    fn split(s: &str) -> (Vec<u64>, Option<Vec<String>>) {
+        let s = s.trim_start_matches(['v', 'V']).split('+').next().unwrap_or("");
+        let (core, pre) = match s.split_once('-') {
+            Some((c, p)) => (c, Some(p.split('.').map(str::to_string).collect())),
+            None => (s, None),
+        };
+        (core.split('.').map_while(|p| p.parse::<u64>().ok()).collect(), pre)
+    }
+    let ((x, xp), (y, yp)) = (split(a), split(b));
     for i in 0..x.len().max(y.len()) {
         let (p, q) = (x.get(i).copied().unwrap_or(0), y.get(i).copied().unwrap_or(0));
         if p != q {
             return p > q;
         }
     }
-    false
+    match (xp, yp) {
+        (None, Some(_)) => true,
+        (Some(_), None) | (None, None) => false,
+        (Some(xp), Some(yp)) => {
+            for i in 0..xp.len().max(yp.len()) {
+                let (Some(p), Some(q)) = (xp.get(i), yp.get(i)) else { return xp.len() > yp.len() };
+                if p == q {
+                    continue;
+                }
+                return match (p.parse::<u64>(), q.parse::<u64>()) {
+                    (Ok(p), Ok(q)) => p > q,
+                    (Ok(_), Err(_)) => false,
+                    (Err(_), Ok(_)) => true,
+                    _ => p > q,
+                };
+            }
+            false
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -3103,10 +3157,8 @@ async fn server_link(ping: bool) -> ServerLink {
     out
 }
 
-/// Há uma versão mais nova? (None = está atualizada, ou o servidor ainda não tem o Launcher)
-#[tauri::command]
-async fn update_check() -> Result<Option<SelfUpdate>, String> {
-    let origin = update_origin();
+/// O Launcher no feed de um servidor: Ok(None) se ainda não há release (404), Err se o servidor falhou.
+fn feed_origin_latest(origin: &str) -> Result<Option<serde_json::Value>, String> {
     let o = Command::new("curl.exe")
         .args(["-sS", "--max-time", "12", "-w", "\n%{http_code}", &format!("{origin}{UPDATE_PATH}/latest")])
         .creation_flags(CREATE_NO_WINDOW)
@@ -3115,18 +3167,27 @@ async fn update_check() -> Result<Option<SelfUpdate>, String> {
     let text = String::from_utf8_lossy(&o.stdout).into_owned();
     let (body, code) = text.rsplit_once('\n').unwrap_or((&text, "0"));
     match code.trim() {
-        "404" => return Ok(None),
-        "200" => {}
-        c => return Err(format!("O servidor de atualizações respondeu {c}")),
+        "404" => Ok(None),
+        "200" => serde_json::from_str(body).map(Some).map_err(|_| "Resposta inválida do servidor".to_string()),
+        c => Err(format!("O servidor de atualizações respondeu {c}")),
     }
-    let v: serde_json::Value = serde_json::from_str(body).map_err(|_| "Resposta inválida do servidor".to_string())?;
+}
+
+/// Há uma versão mais nova? (None = está atualizada, ou o servidor ainda não tem o Launcher)
+#[tauri::command]
+async fn update_check(beta: Option<bool>) -> Result<Option<SelfUpdate>, String> {
+    let beta_on = beta.unwrap_or(false);
+    let stable = feed_origin_latest(&update_origin())?;
+    // O servidor beta não ter nada (ou estar em baixo) nunca deve estragar a procura normal.
+    let beta_feed = if beta_on { feed_origin_latest(&beta_origin()).ok().flatten() } else { None };
+    let Some((v, origin)) = pick_latest(stable, beta_feed, beta_on) else { return Ok(None) };
     let version = v["version"].as_str().unwrap_or_default().to_string();
     if version.is_empty() || !version_newer(&version, APP_VERSION) {
         return Ok(None);
     }
     // O download público do canal é o zip portátil; a app instalada atualiza-se com o .exe da mesma release
     // (/files/<nome>), conferido pelo SHA-256 do ficheiro .sha256 publicado ao lado dele.
-    if !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
+    if version.len() > 40 || !version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
         return Err("Versão inválida no servidor".into());
     }
     let file = format!("CodeNext-Launcher-{version}.exe");
@@ -3157,8 +3218,7 @@ fn file_sha256(p: &Path) -> Option<String> {
 /// Descarrega a versão nova, confere-a, troca o .exe e reinicia. Os dados (biblioteca, IA, modelos) não são tocados.
 #[tauri::command]
 async fn update_apply(app: tauri::AppHandle, url: String, sha256: String) -> Result<(), String> {
-    let origin = update_origin();
-    if !url.starts_with(&origin) {
+    if !trusted_origin(&url) {
         return Err("Endereço de descarga não confiável".into());
     }
     let dir = data_dir()?.join("updates");
@@ -3674,7 +3734,7 @@ mod tests {
             println!("{slug} {name} instalada {v}");
             assert!(v.chars().next().unwrap().is_ascii_digit() && !v.contains('+'));
         }
-        for u in codenext_updates() {
+        for u in codenext_updates(false) {
             println!("atualização {} {} -> {}", u.name, u.from, u.to);
             assert!(version_newer(&u.to, &u.from));
         }
@@ -3951,6 +4011,87 @@ mod tests {
         assert!(!version_newer("1.0.0", "1.0.1"));
         assert!(version_newer("1.0.1", "1.0"));
         assert!(!version_newer("abc", "1.0.0"));
+    }
+
+    #[test]
+    fn version_compare_beta() {
+        assert!(version_newer("1.0.2", "1.0.2-beta.3"), "a estável ganha à beta da mesma versão");
+        assert!(!version_newer("1.0.2-beta.3", "1.0.2"));
+        assert!(version_newer("1.0.2-beta.3", "1.0.2-beta.2"));
+        assert!(version_newer("1.0.2-beta.10", "1.0.2-beta.9"), "compara os números, não o texto");
+        assert!(!version_newer("1.0.2-beta.2", "1.0.2-beta.2"));
+        assert!(version_newer("1.0.3-beta.1", "1.0.2"), "uma beta da versão seguinte é mais nova que a estável");
+        assert!(version_newer("1.0.1+abc", "1.0.0"));
+    }
+
+    #[test]
+    fn escolhe_estavel_ou_beta() {
+        let v = |s: &str| Some(serde_json::json!({ "version": s }));
+        let ver = |r: Option<(serde_json::Value, String)>| r.map(|(j, o)| (j["version"].as_str().unwrap().to_string(), o == beta_origin()));
+        // beta desligada: só a estável
+        assert_eq!(ver(pick_latest(v("1.0.2"), v("1.0.3-beta.1"), false)), Some(("1.0.2".into(), false)));
+        assert_eq!(ver(pick_latest(None, v("1.0.3-beta.1"), false)), None);
+        // beta ligada: a mais alta, com o servidor de onde veio
+        assert_eq!(ver(pick_latest(v("1.0.2"), v("1.0.3-beta.1"), true)), Some(("1.0.3-beta.1".into(), true)));
+        assert_eq!(ver(pick_latest(v("1.0.3"), v("1.0.3-beta.4"), true)), Some(("1.0.3".into(), false)));
+        assert_eq!(ver(pick_latest(None, v("1.0.3-beta.1"), true)), Some(("1.0.3-beta.1".into(), true)));
+        assert_eq!(ver(pick_latest(v("1.0.2"), None, true)), Some(("1.0.2".into(), false)));
+    }
+
+    /// Servidor HTTP mínimo: responde ao que `routes` disser (caminho -> (código, corpo)) e conta os pedidos.
+    fn mock_server(routes: Vec<(String, u16, String)>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let seen2 = seen.clone();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let mut buf = [0u8; 2048];
+                let n = c.read(&mut buf).unwrap_or(0);
+                let path = String::from_utf8_lossy(&buf[..n]).split_whitespace().nth(1).unwrap_or("").to_string();
+                seen2.lock().unwrap().push(path.clone());
+                let (code, body) = routes.iter().find(|r| r.0 == path).map(|r| (r.1, r.2.clone())).unwrap_or((404, "{}".into()));
+                let _ = write!(c, "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        (base, seen)
+    }
+
+    #[test]
+    fn auto_atualizacao_com_e_sem_beta() {
+        let sha = "a".repeat(64);
+        let feed = "/updates/codenext-launcher/desktop/latest".to_string();
+        let (stable, _) = mock_server(vec![(feed.clone(), 200, r#"{"version":"1.2.0"}"#.into())]);
+        let beta_feed = r#"{"version":"1.2.1-beta.1","notes":"n"}"#.to_string();
+        let (beta, beta_seen) = mock_server(vec![
+            (feed.clone(), 200, beta_feed),
+            ("/updates/codenext-launcher/desktop/files/CodeNext-Launcher-1.2.1-beta.1.exe.sha256".into(), 200, format!("{sha}  x.exe")),
+        ]);
+        std::env::set_var("CODENEXT_UPDATE_BASE", &stable);
+        std::env::set_var("CODENEXT_BETA_BASE", &beta);
+        let run = |b: Option<bool>| tauri::async_runtime::block_on(update_check(b));
+        // sem beta: o servidor beta nem é consultado e 1.2.0 (= instalada) não é atualização
+        assert!(run(None).unwrap().is_none());
+        assert!(run(Some(false)).unwrap().is_none());
+        assert!(beta_seen.lock().unwrap().is_empty(), "com a beta desligada não se pergunta nada ao servidor beta");
+        // com beta: oferece a 1.2.1-beta.1, descarregada do servidor beta, com o SHA-256 dela
+        let u = run(Some(true)).unwrap().expect("devia haver a beta");
+        assert_eq!(u.version, "1.2.1-beta.1");
+        assert!(u.download_url.starts_with(&format!("{beta}/")) && u.download_url.ends_with("CodeNext-Launcher-1.2.1-beta.1.exe"));
+        assert_eq!(u.sha256, sha);
+        assert!(trusted_origin(&u.download_url));
+        // servidor beta sem releases (404) ou em baixo: não estraga a procura normal
+        std::env::set_var("CODENEXT_BETA_BASE", "http://127.0.0.1:1");
+        assert!(run(Some(true)).unwrap().is_none());
+    }
+
+    #[test]
+    fn so_aceita_enderecos_dos_servidores_codenext() {
+        assert!(trusted_origin(&format!("{}/updates/zyntra/desktop/download", update_origin())));
+        assert!(trusted_origin(&format!("{}/updates/zyntra/desktop/download", beta_origin())));
+        assert!(!trusted_origin("https://evil.example.com/updates/zyntra/desktop/download"));
+        assert!(!trusted_origin(&format!("{}.evil.com/x", update_origin())), "prefixo sem a barra não conta");
     }
 
     #[test]
