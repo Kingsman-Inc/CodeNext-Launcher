@@ -1145,6 +1145,83 @@ fn pick_latest(stable: Option<serde_json::Value>, beta: Option<serde_json::Value
     }
 }
 
+/// De onde vem uma atualização do próprio Launcher.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Channel {
+    Stable,
+    Beta,
+    Community,
+}
+
+impl Channel {
+    fn name(self) -> &'static str {
+        match self {
+            Channel::Stable => "stable",
+            Channel::Beta => "beta",
+            Channel::Community => "community",
+        }
+    }
+    /// Canal do feed ("desktop" para a estável e a beta; as builds da comunidade têm o seu).
+    fn feed(self) -> &'static str {
+        if self == Channel::Community { "community" } else { "desktop" }
+    }
+    /// Em caso de empate de versão ganha a mais oficial.
+    fn rank(self) -> u8 {
+        match self {
+            Channel::Stable => 2,
+            Channel::Beta => 1,
+            Channel::Community => 0,
+        }
+    }
+}
+
+/// Qual a atualização a oferecer ao Launcher `current`? Estável sempre; beta e comunidade só se a pessoa as ligou.
+/// Estável e beta têm de ser mais novas que a instalada. Uma build da comunidade é um fork, não "a seguir" à oficial:
+/// oferece-se se a versão não for inferior à instalada e for diferente (para se poder passar da oficial 1.2.0 a uma 1.2.0-community.1).
+/// Entre as candidatas ganha a de números mais altos; em empate, a mais oficial.
+fn choose_self_update(
+    current: &str,
+    stable: Option<serde_json::Value>,
+    beta: Option<serde_json::Value>,
+    community: Option<serde_json::Value>,
+    beta_on: bool,
+    community_on: bool,
+) -> Option<(serde_json::Value, Channel)> {
+    let ver = |v: &serde_json::Value| v["version"].as_str().unwrap_or_default().trim_start_matches(['v', 'V']).to_string();
+    let mut best: Option<(serde_json::Value, Channel)> = None;
+    for (feed, ch, on) in [(stable, Channel::Stable, true), (beta, Channel::Beta, beta_on), (community, Channel::Community, community_on)] {
+        let Some(v) = feed.filter(|_| on) else { continue };
+        let version = ver(&v);
+        if version.is_empty() {
+            continue;
+        }
+        let offered = if ch == Channel::Community {
+            core_cmp(&version, current) != std::cmp::Ordering::Less && version != current.trim_start_matches(['v', 'V'])
+        } else if current.contains("-community") {
+            // Quem escolheu uma build da comunidade não é empurrado de volta para a oficial por ter os mesmos números:
+            // só uma oficial com números mais altos lhe é oferecida.
+            core_cmp(&version, current) == std::cmp::Ordering::Greater
+        } else {
+            version_newer(&version, current)
+        };
+        if !offered {
+            continue;
+        }
+        let better = match &best {
+            None => true,
+            Some((b, bch)) => match core_cmp(&version, &ver(b)) {
+                std::cmp::Ordering::Greater => true,
+                std::cmp::Ordering::Less => false,
+                std::cmp::Ordering::Equal => ch.rank() > bch.rank(),
+            },
+        };
+        if better {
+            best = Some((v, ch));
+        }
+    }
+    best
+}
+
 fn cn_latest(slug: &str, beta: bool) -> Option<(serde_json::Value, String)> {
     pick_latest(feed_latest(&update_origin(), slug), if beta { feed_latest(&beta_origin(), slug) } else { None }, beta)
 }
@@ -2989,6 +3066,23 @@ fn trusted_origin(url: &str) -> bool {
     url.starts_with(&format!("{}/", update_origin())) || url.starts_with(&format!("{}/", beta_origin()))
 }
 
+/// Os números de uma versão ("1.2.1-community.3" -> [1, 2, 1]).
+fn version_core(v: &str) -> Vec<u64> {
+    let s = v.trim_start_matches(['v', 'V']).split(['+', '-']).next().unwrap_or("");
+    s.split('.').map_while(|p| p.parse::<u64>().ok()).collect()
+}
+
+fn core_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let (x, y) = (version_core(a), version_core(b));
+    for i in 0..x.len().max(y.len()) {
+        let (p, q) = (x.get(i).copied().unwrap_or(0), y.get(i).copied().unwrap_or(0));
+        if p != q {
+            return p.cmp(&q);
+        }
+    }
+    std::cmp::Ordering::Equal
+}
+
 /// 1.10.0 > 1.9.3 ; 1.0.2 > 1.0.2-beta.3 > 1.0.2-beta.2 (uma versão estável ganha à beta da mesma versão).
 fn version_newer(a: &str, b: &str) -> bool {
     fn split(s: &str) -> (Vec<u64>, Option<Vec<String>>) {
@@ -3032,6 +3126,8 @@ fn version_newer(a: &str, b: &str) -> bool {
 struct SelfUpdate {
     current: String,
     version: String,
+    /// "stable", "beta" ou "community": a interface avisa quando não é a estável.
+    channel: String,
     notes: String,
     download_url: String,
     sha256: String,
@@ -3158,9 +3254,9 @@ async fn server_link(ping: bool) -> ServerLink {
 }
 
 /// O Launcher no feed de um servidor: Ok(None) se ainda não há release (404), Err se o servidor falhou.
-fn feed_origin_latest(origin: &str) -> Result<Option<serde_json::Value>, String> {
+fn feed_origin_latest(origin: &str, feed: &str) -> Result<Option<serde_json::Value>, String> {
     let o = Command::new("curl.exe")
-        .args(["-sS", "--max-time", "12", "-w", "\n%{http_code}", &format!("{origin}{UPDATE_PATH}/latest")])
+        .args(["-sS", "--max-time", "12", "-w", "\n%{http_code}", &format!("{origin}/updates/{SERVER_APP}/{feed}/latest")])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Sem ligação: {e}"))?;
@@ -3175,23 +3271,22 @@ fn feed_origin_latest(origin: &str) -> Result<Option<serde_json::Value>, String>
 
 /// Há uma versão mais nova? (None = está atualizada, ou o servidor ainda não tem o Launcher)
 #[tauri::command]
-async fn update_check(beta: Option<bool>) -> Result<Option<SelfUpdate>, String> {
-    let beta_on = beta.unwrap_or(false);
-    let stable = feed_origin_latest(&update_origin())?;
-    // O servidor beta não ter nada (ou estar em baixo) nunca deve estragar a procura normal.
-    let beta_feed = if beta_on { feed_origin_latest(&beta_origin()).ok().flatten() } else { None };
-    let Some((v, origin)) = pick_latest(stable, beta_feed, beta_on) else { return Ok(None) };
-    let version = v["version"].as_str().unwrap_or_default().to_string();
-    if version.is_empty() || !version_newer(&version, APP_VERSION) {
-        return Ok(None);
-    }
+async fn update_check(beta: Option<bool>, community: Option<bool>) -> Result<Option<SelfUpdate>, String> {
+    let (beta_on, community_on) = (beta.unwrap_or(false), community.unwrap_or(false));
+    let stable = feed_origin_latest(&update_origin(), "desktop")?;
+    // Os feeds beta e comunidade não terem nada (ou estarem em baixo) nunca estragam a procura normal.
+    let beta_feed = if beta_on { feed_origin_latest(&beta_origin(), "desktop").ok().flatten() } else { None };
+    let community_feed = if community_on { feed_origin_latest(&update_origin(), "community").ok().flatten() } else { None };
+    let Some((v, channel)) = choose_self_update(APP_VERSION, stable, beta_feed, community_feed, beta_on, community_on) else { return Ok(None) };
+    let origin = if channel == Channel::Beta { beta_origin() } else { update_origin() };
+    let version = v["version"].as_str().unwrap_or_default().trim_start_matches(['v', 'V']).to_string();
     // O download público do canal é o zip portátil; a app instalada atualiza-se com o .exe da mesma release
     // (/files/<nome>), conferido pelo SHA-256 do ficheiro .sha256 publicado ao lado dele.
     if version.len() > 40 || !version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
         return Err("Versão inválida no servidor".into());
     }
     let file = format!("CodeNext-Launcher-{version}.exe");
-    let url = format!("{origin}{UPDATE_PATH}/files/{file}");
+    let url = format!("{origin}/updates/{SERVER_APP}/{}/files/{file}", channel.feed());
     let sha256 = http_bytes(&format!("{url}.sha256"), 4096)
         .and_then(|b| String::from_utf8(b).ok())
         .and_then(|t| t.split_whitespace().next().map(|h| h.to_lowercase()))
@@ -3200,6 +3295,7 @@ async fn update_check(beta: Option<bool>) -> Result<Option<SelfUpdate>, String> 
     Ok(Some(SelfUpdate {
         current: APP_VERSION.to_string(),
         version,
+        channel: channel.name().to_string(),
         notes: v["notes"].as_str().unwrap_or_default().chars().take(2000).collect(),
         download_url: url,
         sha256,
@@ -4026,6 +4122,7 @@ mod tests {
 
     #[test]
     fn escolhe_estavel_ou_beta() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let v = |s: &str| Some(serde_json::json!({ "version": s }));
         let ver = |r: Option<(serde_json::Value, String)>| r.map(|(j, o)| (j["version"].as_str().unwrap().to_string(), o == beta_origin()));
         // beta desligada: só a estável
@@ -4037,6 +4134,9 @@ mod tests {
         assert_eq!(ver(pick_latest(None, v("1.0.3-beta.1"), true)), Some(("1.0.3-beta.1".into(), true)));
         assert_eq!(ver(pick_latest(v("1.0.2"), None, true)), Some(("1.0.2".into(), false)));
     }
+
+    /// Os testes que mexem nas variáveis CODENEXT_*_BASE (ou dependem delas) não podem correr ao mesmo tempo.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// Servidor HTTP mínimo: responde ao que `routes` disser (caminho -> (código, corpo)) e conta os pedidos.
     fn mock_server(routes: Vec<(String, u16, String)>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
@@ -4060,6 +4160,7 @@ mod tests {
 
     #[test]
     fn auto_atualizacao_com_e_sem_beta() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let sha = "a".repeat(64);
         let feed = "/updates/codenext-launcher/desktop/latest".to_string();
         let (stable, _) = mock_server(vec![(feed.clone(), 200, r#"{"version":"1.2.0"}"#.into())]);
@@ -4070,7 +4171,7 @@ mod tests {
         ]);
         std::env::set_var("CODENEXT_UPDATE_BASE", &stable);
         std::env::set_var("CODENEXT_BETA_BASE", &beta);
-        let run = |b: Option<bool>| tauri::async_runtime::block_on(update_check(b));
+        let run = |b: Option<bool>| tauri::async_runtime::block_on(update_check(b, None));
         // sem beta: o servidor beta nem é consultado e 1.2.0 (= instalada) não é atualização
         assert!(run(None).unwrap().is_none());
         assert!(run(Some(false)).unwrap().is_none());
@@ -4087,7 +4188,64 @@ mod tests {
     }
 
     #[test]
+    fn escolha_da_atualizacao_estavel_beta_comunidade() {
+        let v = |s: &str| Some(serde_json::json!({ "version": s }));
+        let pick = |cur: &str, st: Option<serde_json::Value>, be: Option<serde_json::Value>, co: Option<serde_json::Value>, beta_on: bool, comm_on: bool| {
+            choose_self_update(cur, st, be, co, beta_on, comm_on).map(|(j, c)| (j["version"].as_str().unwrap().to_string(), c.name()))
+        };
+        // por omissão só a estável: beta e comunidade são ignoradas mesmo que existam
+        assert_eq!(pick("1.2.0", v("1.2.0"), v("1.2.1-beta.1"), v("1.2.0-community.1"), false, false), None);
+        assert_eq!(pick("1.2.0", v("1.2.1"), v("1.3.0-beta.1"), v("1.5.0-community.1"), false, false), Some(("1.2.1".into(), "stable")));
+        // beta ligada: oferece a beta mais nova; a estável da mesma versão ganha à beta
+        assert_eq!(pick("1.2.0", v("1.2.0"), v("1.2.1-beta.1"), None, true, false), Some(("1.2.1-beta.1".into(), "beta")));
+        assert_eq!(pick("1.2.0", v("1.2.1"), v("1.2.1-beta.2"), None, true, false), Some(("1.2.1".into(), "stable")));
+        // comunidade ligada: passa-se da oficial 1.2.0 a um fork 1.2.0-community.1 (mesmos números, outra build)
+        assert_eq!(pick("1.2.0", v("1.2.0"), None, v("1.2.0-community.1"), false, true), Some(("1.2.0-community.1".into(), "community")));
+        // já instalada: não volta a oferecer a mesma build
+        assert_eq!(pick("1.2.0-community.1", v("1.2.0"), None, v("1.2.0-community.1"), false, true), None);
+        // uma build da comunidade com números mais baixos que a instalada não é oferecida (nunca recuar)
+        assert_eq!(pick("1.3.0", v("1.3.0"), None, v("1.2.0-community.4"), false, true), None);
+        // a estável com números mais altos ganha ao fork; em empate de números ganha a mais oficial
+        assert_eq!(pick("1.2.0", v("1.3.0"), None, v("1.2.5-community.1"), false, true), Some(("1.3.0".into(), "stable")));
+        assert_eq!(pick("1.1.0", v("1.2.0"), None, v("1.2.0-community.1"), false, true), Some(("1.2.0".into(), "stable")));
+        assert_eq!(pick("1.2.0", v("1.2.0"), v("1.2.1-beta.1"), v("1.2.1-community.2"), true, true), Some(("1.2.1-beta.1".into(), "beta")));
+        // feed sem release (404) ou vazio
+        assert_eq!(pick("1.2.0", None, None, None, true, true), None);
+        assert_eq!(pick("1.2.0", v("1.2.0"), None, Some(serde_json::json!({})), false, true), None);
+    }
+
+    #[test]
+    fn auto_atualizacao_com_builds_da_comunidade() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let sha = "b".repeat(64);
+        let (stable, stable_seen) = mock_server(vec![
+            ("/updates/codenext-launcher/desktop/latest".into(), 200, r#"{"version":"1.2.0"}"#.into()),
+            ("/updates/codenext-launcher/community/latest".into(), 200, r#"{"version":"1.2.0-community.7","notes":"fork do Joao"}"#.into()),
+            ("/updates/codenext-launcher/community/files/CodeNext-Launcher-1.2.0-community.7.exe.sha256".into(), 200, format!("{sha}  x.exe")),
+        ]);
+        std::env::set_var("CODENEXT_UPDATE_BASE", &stable);
+        std::env::set_var("CODENEXT_BETA_BASE", "http://127.0.0.1:1");
+        let run = |c: Option<bool>| tauri::async_runtime::block_on(update_check(None, c));
+        assert!(run(None).unwrap().is_none());
+        assert!(!stable_seen.lock().unwrap().iter().any(|p| p.contains("community")), "desligada: nem se pergunta pelas builds da comunidade");
+        let u = run(Some(true)).unwrap().expect("devia haver a build da comunidade");
+        assert_eq!(u.channel, "community");
+        assert_eq!(u.version, "1.2.0-community.7");
+        assert!(u.download_url.starts_with(&format!("{stable}/updates/codenext-launcher/community/files/")), "{}", u.download_url);
+        assert_eq!(u.sha256, sha);
+        assert!(trusted_origin(&u.download_url));
+        // sem o .sha256 publicado nunca se aplica
+        let (stable2, _) = mock_server(vec![
+            ("/updates/codenext-launcher/desktop/latest".into(), 200, r#"{"version":"1.2.0"}"#.into()),
+            ("/updates/codenext-launcher/community/latest".into(), 200, r#"{"version":"1.2.0-community.7"}"#.into()),
+        ]);
+        std::env::set_var("CODENEXT_UPDATE_BASE", &stable2);
+        assert!(run(Some(true)).is_err());
+    }
+
+    #[test]
     fn so_aceita_enderecos_dos_servidores_codenext() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert!(trusted_origin(&format!("{}/updates/zyntra/desktop/download", update_origin())));
         assert!(trusted_origin(&format!("{}/updates/zyntra/desktop/download", beta_origin())));
         assert!(!trusted_origin("https://evil.example.com/updates/zyntra/desktop/download"));

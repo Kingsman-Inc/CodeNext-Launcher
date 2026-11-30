@@ -14,6 +14,7 @@ Built with Rust and [Tauri 2](https://tauri.app). Windows 10 (1809+) and Windows
 - **Assistant**: ask it to open apps for you ("Open Zyntra and Vibri").
 - **Updates**: the Launcher updates itself and detects updates for the CodeNext apps you have installed (Zyntra, Kelvio, Vibri), then installs them.
 - **Beta versions** (opt-in): turn on Settings › Launcher updates › "Get beta versions" to also get betas of the Launcher and of the CodeNext apps you have installed. Off by default.
+- **Community builds** (opt-in, separate switch): versions of the Launcher made by community members from this open source code. They are not made by CodeNext. Each one is scanned and approved by CodeNext before it is released with a `codenext-launcher-desktop-community-v…` tag, but that is not a guarantee. The Launcher asks before turning it on and again before installing one, and still checks the SHA-256. Off by default.
 - **Portable mode**: put a `portable.flag` file next to the `.exe` and the data stays in a `data\` folder beside it.
 
 ## Download
@@ -50,6 +51,7 @@ The Launcher talks to the central CodeNext server (`codenest-server-production.u
 
 - **Updates**: channel `codenext-launcher/desktop`. Releases live in `Kingsman-Inc/CodeNest` with the tag `codenext-launcher-desktop-vX.Y.Z` and three files: `CodeNext-Launcher-X.Y.Z.exe` (used for self-update), `CodeNext-Launcher-X.Y.Z.exe.sha256` and `CodeNext-Launcher-X.Y.Z-portable.zip` (the website download).
 - **Beta channel**: the same API on the beta server (`codenest-server-beta-production.up.railway.app`), with tags `codenext-launcher-desktop-beta-vX.Y.Z-beta.N` (pre-releases with the same three files). The Launcher only asks it when beta versions are turned on, and only trusts download links from the two CodeNext servers.
+- **Community channel**: `codenext-launcher/community` on the same server, fed by the community-builds service (submit a link to a GitHub release of your fork; see the CodeNext repository, `apps/community-builds`). Only asked when community builds are turned on.
 - **Visible connection**: Settings › About › "CodeNext server connection" shows the status, latency, published version and this device's registration.
 
 ## Publishing a release
