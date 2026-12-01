@@ -1,0 +1,6 @@
+{
+  "1.2.3": [
+    "The Launcher now installs and uninstalls with the CodeNext installer, like every CodeNext app",
+    "The portable zip is still available"
+  ]
+}

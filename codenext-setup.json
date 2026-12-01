@@ -1,0 +1,14 @@
+{
+  "appName": "CodeNext Launcher",
+  "exeName": "CodeNext Launcher.exe",
+  "nsisUninstaller": "uninstall.exe",
+  "installDirName": "CodeNext Launcher",
+  "appDataDirName": "CodeNext Launcher",
+  "slug": "codenext-launcher",
+  "icon": "src-tauri/icons/128x128@2x.png",
+  "bundler": "tauri",
+  "outputDir": "dist",
+  "setupArtifact": "CodeNext-Launcher-Setup-${version}.exe",
+  "notes": "release-notes.json",
+  "tagPrefix": "codenext-launcher-desktop-v"
+}

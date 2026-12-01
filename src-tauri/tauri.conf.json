@@ -1,7 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "CodeNext Launcher",
-  "version": "1.2.2",
+  "version": "1.2.3",
+  "mainBinaryName": "CodeNext Launcher",
   "identifier": "com.codenext.launcher",
   "build": {
     "frontendDist": "../ui"
@@ -28,7 +29,10 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/64x64.png",
@@ -36,7 +40,23 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "languages": [
+          "English",
+          "PortugueseBR"
+        ],
+        "template": "nsis/installer.nsi",
+        "installerHooks": "nsis/codenext-installer.nsh"
+      }
+    }
   },
   "plugins": {}
 }
