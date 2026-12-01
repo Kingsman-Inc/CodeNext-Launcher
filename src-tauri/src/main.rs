@@ -349,7 +349,7 @@ const START_EXACT: &[&str] = &[
 /// Executáveis que existem só para instalar, atualizar ou ajudar outro programa.
 const EXE_SKIP: &[&str] = &["uninstall", "unins0", "setup", "install", "updater", "crashreport", "crashhandler", "vc_redist", "vcredist", "repair", "helper"];
 /// Apps CodeNext nunca são filtradas (o "Setup" delas é uma app).
-const KEEP_NAMES: &[&str] = &["codenext", "codenest", "kelvio", "vibri", "zyntra", "volttrix", "kings hub", "kingshub", "fan control"];
+const KEEP_NAMES: &[&str] = &["codenext", "codenest", "kelvio", "vibri", "zyntra", "serralharia", "volttrix", "kings hub", "kingshub", "fan control"];
 
 /// Um atalho do Menu Iniciar é uma app a sério? Documentos, pastas, desinstaladores e atalhos
 /// para ficheiros soltos não são. Sem destino legível (atalhos MSI), fica pelo nome.
@@ -1085,7 +1085,7 @@ async fn check_updates(winget: bool, beta: Option<bool>) -> Vec<Upd> {
 // Atualizações das apps CodeNext (Zyntra, Kelvio, Vibri): versão instalada vs. servidor da CodeNext
 // ---------------------------------------------------------------------------
 
-const CN_APPS: &[(&str, &str)] = &[("zyntra", "Zyntra"), ("kelvio", "Kelvio"), ("vibri", "Vibri")];
+const CN_APPS: &[(&str, &str)] = &[("zyntra", "Zyntra"), ("kelvio", "Kelvio"), ("vibri", "Vibri"), ("app-orcamentos", "SerralhariaCivil")];
 
 /// (slug do servidor, nome, .exe) das apps CodeNext instaladas. O Vibri tem duas edições (C# e Electron).
 fn cn_installed() -> Vec<(String, String, PathBuf)> {

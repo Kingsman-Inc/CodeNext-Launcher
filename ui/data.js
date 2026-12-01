@@ -72,7 +72,7 @@ const SOURCES = {
 /* Apps CodeNext reconhecidas pelo nome ao importar → categoria certa. */
 const CODENEXT_APPS = [
   [/next ?browser/i, 'web'], [/codenext.*(ide|studio)|^code ?next$/i, 'dev'], [/fan ?control/i, 'system'],
-  [/kings? ?(hub|net)/i, 'social'], [/zyntra|flowdesk/i, 'prod'], [/vibri/i, 'media'],
+  [/kings? ?(hub|net)/i, 'social'], [/zyntra|flowdesk/i, 'prod'], [/serralharia ?civil|or[çc]amentos/i, 'prod'], [/vibri/i, 'media'],
   [/kelvio/i, 'media'], [/volttrix/i, 'tools'], [/code(nest|next) ?monitor/i, 'system'],
   [/code(next|nest) ?setup/i, 'tools'], [/codenext/i, 'tools'],
 ];
