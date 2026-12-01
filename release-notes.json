@@ -1,4 +1,8 @@
 {
+  "1.2.4": [
+    "Updates now run through the CodeNext installer, silently, so Windows always shows the right version",
+    "The portable zip still updates by itself"
+  ],
   "1.2.3": [
     "The Launcher now installs and uninstalls with the CodeNext installer, like every CodeNext app",
     "The portable zip is still available"
