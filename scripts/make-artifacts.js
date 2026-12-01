@@ -19,7 +19,11 @@ const setup = fs.readdirSync(nsisDir).find((f) => f.endsWith('-setup.exe') && f.
 if (!setup) throw new Error(`sem instalador NSIS ${version} em ${nsisDir}`);
 const out = path.join(root, 'dist');
 fs.mkdirSync(out, { recursive: true });
-fs.copyFileSync(path.join(nsisDir, setup), path.join(out, `CodeNext-Launcher-Setup-${version}.exe`));
+const setupName = `CodeNext-Launcher-Setup-${version}.exe`;
+fs.copyFileSync(path.join(nsisDir, setup), path.join(out, setupName));
+// O auto-atualizador do Launcher confere o Setup por este .sha256 antes de o correr.
+fs.writeFileSync(path.join(out, `${setupName}.sha256`), `${crypto.createHash('sha256').update(fs.readFileSync(path.join(out, setupName))).digest('hex')}  ${setupName}
+`);
 
 const exe = fs.readFileSync(path.join(root, 'src-tauri', 'target', 'release', 'CodeNext Launcher.exe'));
 const name = `CodeNext-Launcher-${version}.exe`;

@@ -3280,8 +3280,8 @@ async fn update_check(beta: Option<bool>, community: Option<bool>) -> Result<Opt
     let Some((v, channel)) = choose_self_update(APP_VERSION, stable, beta_feed, community_feed, beta_on, community_on) else { return Ok(None) };
     let origin = if channel == Channel::Beta { beta_origin() } else { update_origin() };
     let version = v["version"].as_str().unwrap_or_default().trim_start_matches(['v', 'V']).to_string();
-    // O download público do canal é o zip portátil; a app instalada atualiza-se com o .exe da mesma release
-    // (/files/<nome>), conferido pelo SHA-256 do ficheiro .sha256 publicado ao lado dele.
+    // O download público do canal é o instalador CodeNext; a app instalada atualiza-se pelo Setup em silêncio ou, se for portátil,
+    // com o .exe da mesma release (/files/<nome>), conferido pelo SHA-256 do ficheiro .sha256 publicado ao lado dele.
     if version.len() > 40 || !version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
         return Err("Versão inválida no servidor".into());
     }
@@ -3311,11 +3311,76 @@ fn file_sha256(p: &Path) -> Option<String> {
         .find(|l| l.len() == 64 && l.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// Descarrega a versão nova, confere-a, troca o .exe e reinicia. Os dados (biblioteca, IA, modelos) não são tocados.
+/// Instalada com o instalador CodeNext/NSIS? (o desinstalador fica ao lado do .exe; o zip portátil não o tem)
+fn installed_with_nsis(exe: &Path) -> bool {
+    exe.parent().is_some_and(|d| d.join("uninstall.exe").is_file())
+}
+
+/// Endereço do instalador NSIS da mesma versão ("…/desktop/files/CodeNext-Launcher-1.2.4.exe" ->
+/// "…/desktop/files/CodeNext-Launcher-Setup-1.2.4.exe"). Só estável e beta o têm: as builds da comunidade são só o .exe.
+fn setup_url_for(exe_url: &str) -> Option<String> {
+    let (base, file) = exe_url.rsplit_once("/CodeNext-Launcher-")?;
+    if !base.ends_with("/desktop/files") || !file.ends_with(".exe") || file.starts_with("Setup-") {
+        return None;
+    }
+    Some(format!("{base}/CodeNext-Launcher-Setup-{file}"))
+}
+
+/// Atualização pelo instalador CodeNext, em silêncio (como as outras apps CodeNext): descarrega o Setup da mesma
+/// versão, confere o SHA-256 publicado ao lado dele e corre-o com `/S /UPDATE`; o instalador troca os ficheiros,
+/// atualiza a entrada em "Aplicações" e volta a abrir a app. `None` = não se aplica (portátil, comunidade, ou a
+/// release não tem o Setup): quem chama usa a troca do .exe.
+fn update_via_setup(app: &tauri::AppHandle, exe_url: &str) -> Option<Result<(), String>> {
+    let exe = std::env::current_exe().ok()?;
+    if !installed_with_nsis(&exe) {
+        return None;
+    }
+    let setup_url = setup_url_for(exe_url)?;
+    if !trusted_origin(&setup_url) {
+        return None;
+    }
+    let want = http_bytes(&format!("{setup_url}.sha256"), 4096)
+        .and_then(|b| String::from_utf8(b).ok())
+        .and_then(|t| t.split_whitespace().next().map(|h| h.to_lowercase()))
+        .filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()))?;
+    Some((|| {
+        let dir = data_dir()?.join("updates");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let setup = dir.join("launcher-setup.exe");
+        let _ = fs::remove_file(&setup);
+        let ok = Command::new("curl.exe")
+            .args(["-fsSL", "--max-time", "600", "--max-filesize", "120000000", "-o"])
+            .arg(&setup)
+            .arg(&setup_url)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .is_ok_and(|s| s.success());
+        let valid = ok && fs::read(&setup).is_ok_and(|b| b.len() > 1_000_000 && b.starts_with(b"MZ"));
+        if !valid || file_sha256(&setup).as_deref() != Some(want.as_str()) {
+            let _ = fs::remove_file(&setup);
+            return Err("Não foi possível descarregar e verificar a atualização: não foi aplicada".into());
+        }
+        Command::new(&setup)
+            .args(["/S", "/UPDATE"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Não foi possível iniciar o instalador: {e}"))?;
+        // Primeiro arranca o instalador, depois sai-se: o instalador espera que a app feche e volta a abri-la.
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        app.exit(0);
+        Ok(())
+    })())
+}
+
+/// Descarrega a versão nova, confere-a e reinicia: pelo instalador CodeNext em silêncio quando a app foi instalada com
+/// ele; senão (zip portátil, build da comunidade) troca o .exe. Os dados (biblioteca, IA, modelos) não são tocados.
 #[tauri::command]
 async fn update_apply(app: tauri::AppHandle, url: String, sha256: String) -> Result<(), String> {
     if !trusted_origin(&url) {
         return Err("Endereço de descarga não confiável".into());
+    }
+    if let Some(r) = update_via_setup(&app, &url) {
+        return r;
     }
     let dir = data_dir()?.join("updates");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -4161,13 +4226,14 @@ mod tests {
     #[test]
     fn auto_atualizacao_com_e_sem_beta() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (cur, nxt) = cur_next();
         let sha = "a".repeat(64);
         let feed = "/updates/codenext-launcher/desktop/latest".to_string();
-        let (stable, _) = mock_server(vec![(feed.clone(), 200, r#"{"version":"1.2.0"}"#.into())]);
-        let beta_feed = r#"{"version":"1.2.1-beta.1","notes":"n"}"#.to_string();
+        let (stable, _) = mock_server(vec![(feed.clone(), 200, format!(r#"{{"version":"{cur}"}}"#))]);
+        let beta_feed = format!(r#"{{"version":"{nxt}-beta.1","notes":"n"}}"#);
         let (beta, beta_seen) = mock_server(vec![
             (feed.clone(), 200, beta_feed),
-            ("/updates/codenext-launcher/desktop/files/CodeNext-Launcher-1.2.1-beta.1.exe.sha256".into(), 200, format!("{sha}  x.exe")),
+            (format!("/updates/codenext-launcher/desktop/files/CodeNext-Launcher-{nxt}-beta.1.exe.sha256"), 200, format!("{sha}  x.exe")),
         ]);
         std::env::set_var("CODENEXT_UPDATE_BASE", &stable);
         std::env::set_var("CODENEXT_BETA_BASE", &beta);
@@ -4176,15 +4242,48 @@ mod tests {
         assert!(run(None).unwrap().is_none());
         assert!(run(Some(false)).unwrap().is_none());
         assert!(beta_seen.lock().unwrap().is_empty(), "com a beta desligada não se pergunta nada ao servidor beta");
-        // com beta: oferece a 1.2.1-beta.1, descarregada do servidor beta, com o SHA-256 dela
+        // com beta: oferece a beta seguinte, descarregada do servidor beta, com o SHA-256 dela
         let u = run(Some(true)).unwrap().expect("devia haver a beta");
-        assert_eq!(u.version, "1.2.1-beta.1");
-        assert!(u.download_url.starts_with(&format!("{beta}/")) && u.download_url.ends_with("CodeNext-Launcher-1.2.1-beta.1.exe"));
+        assert_eq!(u.version, format!("{nxt}-beta.1"));
+        assert!(u.download_url.starts_with(&format!("{beta}/")) && u.download_url.ends_with(&format!("CodeNext-Launcher-{nxt}-beta.1.exe")));
         assert_eq!(u.sha256, sha);
         assert!(trusted_origin(&u.download_url));
         // servidor beta sem releases (404) ou em baixo: não estraga a procura normal
         std::env::set_var("CODENEXT_BETA_BASE", "http://127.0.0.1:1");
         assert!(run(Some(true)).unwrap().is_none());
+    }
+
+    /// A versão instalada e a seguinte (os testes de atualização não dependem do número em Cargo.toml).
+    fn cur_next() -> (String, String) {
+        let mut p: Vec<u64> = APP_VERSION.split('.').map(|x| x.parse().unwrap()).collect();
+        p[2] += 1;
+        (APP_VERSION.to_string(), p.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("."))
+    }
+
+    #[test]
+    fn atualizacao_pelo_instalador_so_para_estavel_e_beta() {
+        let o = "https://x.example/updates/codenext-launcher";
+        assert_eq!(
+            setup_url_for(&format!("{o}/desktop/files/CodeNext-Launcher-1.2.4.exe")).as_deref(),
+            Some(&*format!("{o}/desktop/files/CodeNext-Launcher-Setup-1.2.4.exe"))
+        );
+        assert_eq!(
+            setup_url_for(&format!("{o}/desktop/files/CodeNext-Launcher-1.3.0-beta.2.exe")).as_deref(),
+            Some(&*format!("{o}/desktop/files/CodeNext-Launcher-Setup-1.3.0-beta.2.exe"))
+        );
+        // comunidade: sem Setup, troca-se o .exe
+        assert_eq!(setup_url_for(&format!("{o}/community/files/CodeNext-Launcher-1.2.0-community.1.exe")), None);
+        // já é o Setup, ou não é o .exe do Launcher
+        assert_eq!(setup_url_for(&format!("{o}/desktop/files/CodeNext-Launcher-Setup-1.2.4.exe")), None);
+        assert_eq!(setup_url_for(&format!("{o}/desktop/files/CodeNext-Launcher-1.2.4.exe.sha256")), None);
+        // só a pasta com o desinstalador ao lado conta como instalada
+        let d = std::env::temp_dir().join(format!("cnl-nsis-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let exe = d.join("CodeNext Launcher.exe");
+        assert!(!installed_with_nsis(&exe));
+        fs::write(d.join("uninstall.exe"), b"x").unwrap();
+        assert!(installed_with_nsis(&exe));
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -4217,11 +4316,12 @@ mod tests {
     #[test]
     fn auto_atualizacao_com_builds_da_comunidade() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (cur, _) = cur_next();
         let sha = "b".repeat(64);
         let (stable, stable_seen) = mock_server(vec![
-            ("/updates/codenext-launcher/desktop/latest".into(), 200, r#"{"version":"1.2.0"}"#.into()),
-            ("/updates/codenext-launcher/community/latest".into(), 200, r#"{"version":"1.2.0-community.7","notes":"fork do Joao"}"#.into()),
-            ("/updates/codenext-launcher/community/files/CodeNext-Launcher-1.2.0-community.7.exe.sha256".into(), 200, format!("{sha}  x.exe")),
+            ("/updates/codenext-launcher/desktop/latest".into(), 200, format!(r#"{{"version":"{cur}"}}"#)),
+            ("/updates/codenext-launcher/community/latest".into(), 200, format!(r#"{{"version":"{cur}-community.7","notes":"fork do Joao"}}"#)),
+            (format!("/updates/codenext-launcher/community/files/CodeNext-Launcher-{cur}-community.7.exe.sha256"), 200, format!("{sha}  x.exe")),
         ]);
         std::env::set_var("CODENEXT_UPDATE_BASE", &stable);
         std::env::set_var("CODENEXT_BETA_BASE", "http://127.0.0.1:1");
@@ -4230,14 +4330,14 @@ mod tests {
         assert!(!stable_seen.lock().unwrap().iter().any(|p| p.contains("community")), "desligada: nem se pergunta pelas builds da comunidade");
         let u = run(Some(true)).unwrap().expect("devia haver a build da comunidade");
         assert_eq!(u.channel, "community");
-        assert_eq!(u.version, "1.2.0-community.7");
+        assert_eq!(u.version, format!("{cur}-community.7"));
         assert!(u.download_url.starts_with(&format!("{stable}/updates/codenext-launcher/community/files/")), "{}", u.download_url);
         assert_eq!(u.sha256, sha);
         assert!(trusted_origin(&u.download_url));
         // sem o .sha256 publicado nunca se aplica
         let (stable2, _) = mock_server(vec![
-            ("/updates/codenext-launcher/desktop/latest".into(), 200, r#"{"version":"1.2.0"}"#.into()),
-            ("/updates/codenext-launcher/community/latest".into(), 200, r#"{"version":"1.2.0-community.7"}"#.into()),
+            ("/updates/codenext-launcher/desktop/latest".into(), 200, format!(r#"{{"version":"{cur}"}}"#)),
+            ("/updates/codenext-launcher/community/latest".into(), 200, format!(r#"{{"version":"{cur}-community.7"}}"#)),
         ]);
         std::env::set_var("CODENEXT_UPDATE_BASE", &stable2);
         assert!(run(Some(true)).is_err());
