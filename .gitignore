@@ -5,3 +5,7 @@ Portable/
 *.old
 ui/.playwright-cli/
 ui/media/
+
+/node_modules/
+/dist/
+/build/

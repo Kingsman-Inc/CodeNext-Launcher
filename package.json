@@ -1,0 +1,13 @@
+{
+  "name": "codenext-launcher",
+  "private": true,
+  "version": "1.2.3",
+  "description": "CodeNext Launcher. Instalador e desinstalador: os da CodeNext (apps/codenext-setup do monorepo CodeNext, regra 5 do SERVER_RULES.md).",
+  "scripts": {
+    "tauri": "tauri",
+    "dist": "node ../CodeNext/apps/codenext-setup/package-app.js uninstaller && node ../CodeNext/apps/codenext-setup/scripts/patch-tauri-nsis.js && tauri build && node scripts/make-artifacts.js && node ../CodeNext/apps/codenext-setup/package-app.js installer"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.11.5"
+  }
+}
