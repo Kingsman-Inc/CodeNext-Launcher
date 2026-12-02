@@ -1,7 +1,8 @@
 {
   "1.2.6": [
     "Game Hub is now listed as a CodeNext app, in the CodeNext source",
-    "App icons refresh when an app is updated, so Game Hub shows its new icon"
+    "App icons refresh directly from the .exe when an app is updated (even via Start Menu shortcuts), so Game Hub shows its new icon",
+    "Added built-in slider trailers for CodeNext Launcher and Game Hub"
   ],
   "1.2.5": [
     "The FPS overlay never shows while Game Hub is open",

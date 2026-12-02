@@ -349,7 +349,7 @@ const START_EXACT: &[&str] = &[
 /// Executáveis que existem só para instalar, atualizar ou ajudar outro programa.
 const EXE_SKIP: &[&str] = &["uninstall", "unins0", "setup", "install", "updater", "crashreport", "crashhandler", "vc_redist", "vcredist", "repair", "helper"];
 /// Apps CodeNext nunca são filtradas (o "Setup" delas é uma app).
-const KEEP_NAMES: &[&str] = &["codenext", "codenest", "kelvio", "vibri", "zyntra", "serralharia", "volttrix", "kings hub", "kingshub", "fan control", "game hub"];
+const KEEP_NAMES: &[&str] = &["codenext", "codenest", "kelvio", "vibri", "zyntra", "serralharia", "volttrix", "kings hub", "kingshub", "fan control", "game hub", "games hub"];
 
 /// Um atalho do Menu Iniciar é uma app a sério? Documentos, pastas, desinstaladores e atalhos
 /// para ficheiros soltos não são. Sem destino legível (atalhos MSI), fica pelo nome.
@@ -890,6 +890,17 @@ public static class IconGrab {
   [DllImport("gdi32.dll")] static extern int GetObject(IntPtr h, int cb, ref BITMAP bm);
   [DllImport("gdi32.dll", EntryPoint="GetObject")] static extern int GetObjectDib(IntPtr h, int cb, ref DIBSECTION ds);
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint PrivateExtractIcons(string path, int index, int cx, int cy, IntPtr[] phicon, uint[] pid, uint count, uint flags);
+  [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr hIcon);
+  public static bool SaveDirect(string path, string outPng, int px) {
+    IntPtr[] hi = new IntPtr[1]; uint[] id = new uint[1];
+    try {
+      if (PrivateExtractIcons(path, 0, px, px, hi, id, 1, 0) < 1 || hi[0] == IntPtr.Zero) return false;
+      using (Icon ic = Icon.FromHandle(hi[0]))
+      using (Bitmap bmp = ic.ToBitmap()) { bmp.Save(outPng, ImageFormat.Png); }
+      return true;
+    } catch { return false; } finally { if (hi[0] != IntPtr.Zero) DestroyIcon(hi[0]); }
+  }
   public static bool Save(string path, string outPng, int px) {
     IntPtr hb = IntPtr.Zero;
     try {
@@ -930,7 +941,10 @@ foreach ($line in Get-Content -LiteralPath $list -Encoding UTF8) {
         elseif ($tg -and $tg -like '*.exe' -and (Test-Path -LiteralPath $tg)) { $src = $tg }
       } catch {}
     }
-    if (-not [IconGrab]::Save($src, $p[0], 128)) {
+    $ok = $false
+    if ($src -like '*.exe' -or $src -like '*.ico') { $ok = [IconGrab]::SaveDirect($src, $p[0], 128) }
+    if (-not $ok) { $ok = [IconGrab]::Save($src, $p[0], 128) }
+    if (-not $ok) {
       $ic = [System.Drawing.Icon]::ExtractAssociatedIcon($src)
       if ($ic) { $ic.ToBitmap().Save($p[0], [System.Drawing.Imaging.ImageFormat]::Png) }
     }
@@ -952,13 +966,23 @@ fn extract_icons(dir: &Path, todo: &[(String, PathBuf)]) {
         .output();
 }
 
-/// Chave da cache de ícones: o caminho e, se o ficheiro existir, o tamanho e a data. Assim, quando uma app é
-/// atualizada e muda de ícone, o Launcher extrai o novo em vez de mostrar para sempre o antigo.
+/// Chave da cache de ícones: o caminho, o tamanho e a data do ficheiro (e do .exe de destino se for um atalho .lnk).
+/// Assim, quando uma app é atualizada e muda de ícone, o Launcher extrai o novo em vez de mostrar para sempre o antigo.
 fn icon_cache_key(src: &str) -> u64 {
     let mut key = src.to_lowercase();
-    if let Ok(m) = fs::metadata(src) {
-        let secs = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-        key.push_str(&format!("|{}|{secs}", m.len()));
+    let stamp = |p: &str, out: &mut String| {
+        if let Ok(m) = fs::metadata(p) {
+            let secs = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+            out.push_str(&format!("|{}|{secs}", m.len()));
+        }
+    };
+    stamp(src, &mut key);
+    if src.to_ascii_lowercase().ends_with(".lnk") {
+        if let Some(target) = lnk_target(src) {
+            key.push('|');
+            key.push_str(&target.to_lowercase());
+            stamp(&target, &mut key);
+        }
     }
     fnv(&key)
 }

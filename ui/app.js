@@ -265,6 +265,13 @@ async function loadStore() {
         for (const a of store.apps) { if (a.name === 'Ferramenta de Recorte' && a.target === 'ms-screenclip:') { a.target = 'shell:AppsFolder\\Microsoft.ScreenSketch_8wekyb3d8bbwe!App'; a.icon = ''; } }
         // (também repara caminhos de ícone gravados sem as barras invertidas)
         for (const a of store.apps) { if (!a.icon || (/^%SystemRoot%[^\\]/.test(a.icon))) { const sd = SEED_APPS.find((x) => x.target === a.target); if (sd?.icon) a.icon = sd.icon; } }
+        // Apps CodeNext guardadas antes de serem reconhecidas passam logo para a secção CodeNext.
+        for (const a of store.apps) {
+          if (a.source === 'windows' || a.source === 'user') {
+            const own = CODENEXT_APPS.find(([re]) => re.test(a.name));
+            if (own) { a.source = 'codenext'; a.category = own[1]; }
+          }
+        }
         return;
       }
       // Versão antiga: mantém as opções, refaz a biblioteca (com importação).
@@ -485,7 +492,7 @@ function featured() {
 }
 
 /* Apps CodeNext → nome da pasta no site thecodenext.com/apps/<slug>/ */
-const OFFICIAL_SLUGS = [[/^kelvio$/i, 'kelvio'], [/^vibri$/i, 'vibri'], [/^volttrix$/i, 'volttrix'], [/^(zyntra|flowdesk)$/i, 'zyntra'], [/^(serralharia ?civil|or[çc]amentos)$/i, 'app-orcamentos'], [/^game ?hub$/i, 'game-hub'], [/^kings? ?hub$/i, 'kings-hub-app'], [/^fan ?control$/i, 'fan-control-app']];
+const OFFICIAL_SLUGS = [[/^kelvio$/i, 'kelvio'], [/^vibri$/i, 'vibri'], [/^volttrix$/i, 'volttrix'], [/^(zyntra|flowdesk)$/i, 'zyntra'], [/^(serralharia ?civil|or[çc]amentos)$/i, 'app-orcamentos'], [/^games? ?hub$/i, 'game-hub'], [/^codenext ?launcher$/i, 'codenext-launcher'], [/^kings? ?hub$/i, 'kings-hub-app'], [/^fan ?control$/i, 'fan-control-app']];
 const officialSlug = (a) => (a.source === 'codenext' ? OFFICIAL_SLUGS.find(([re]) => re.test(a.name.trim()))?.[1] : null) || null;
 /* Jogos de outras lojas (Epic, Rockstar…) que também existem na Steam: ligam-se pelo nome e usam o mesmo material oficial. */
 const STEAM_MEDIA = [[/^rocket league$/i, '252950'], [/^grand theft auto v enhanced$/i, '3240220'], [/^grand theft auto v( legacy)?$|^gta ?v$/i, '271590']];
@@ -500,10 +507,10 @@ async function resolveSteamId(a) {
 }
 const cdnReq = new Set();
 const trlReq = new Set();
-/* Trailers curtos incluídos na app (ui/media): número do jogo → ficheiro. */
+/* Trailers curtos incluídos na app (ui/media): número do jogo ou slug CodeNext → ficheiro. */
 let bundledTrailers = {};
 fetch('media/index.json').then((r) => (r.ok ? r.json() : {})).then((j) => { bundledTrailers = j || {}; schedule(); }).catch(() => {});
-const trailerFor = (a) => bundledTrailers[steamIdFor(a)] || imgs.get(`${a.id}:trl`) || '';
+const trailerFor = (a) => bundledTrailers[officialSlug(a)] || bundledTrailers[steamIdFor(a)] || imgs.get(`${a.id}:trl`) || '';
 /* Banner, logótipo e capa oficiais (para jogos de outras lojas que existem na Steam). */
 async function ensureCdnArt(a) {
   if (a.source === 'steam' || !store.settings.onlinePreviews || cdnReq.has(a.id)) return;
@@ -524,7 +531,7 @@ const prevReq = new Set();
 
 /* Imagens do "filme" de um destaque: pré-visualização do utilizador, ou banner + capturas. */
 function reelSources(a) {
-  const prev = imgs.get(`${a.id}:prev`) || (store.settings.onlinePreviews ? imgs.get(`${a.id}:off`) : '') || trailerFor(a);
+  const prev = imgs.get(`${a.id}:prev`) || trailerFor(a) || (store.settings.onlinePreviews ? imgs.get(`${a.id}:off`) : '');
   if (prev && !motionReduced()) return { kind: 'prev', src: prev };
   const list = [];
   const hero = imgs.get(`${a.id}:hero`) || imgs.get(`${a.id}:art`);
@@ -574,7 +581,7 @@ async function primeMedia(a) {
       .catch((e) => toast(`Pré-visualização de ${a.name}: ${e}`, { err: true }));
   }
   const slug = officialSlug(a);
-  if (slug && store.settings.onlinePreviews && !imgs.has(`${a.id}:off`) && !offReq.has(a.id)) {
+  if (slug && !bundledTrailers[slug] && store.settings.onlinePreviews && !imgs.has(`${a.id}:off`) && !offReq.has(a.id)) {
     offReq.add(a.id);
     api.official(slug).then((d) => { if (d) { imgs.set(`${a.id}:off`, d); refreshReel(a.id); } }).catch(() => offReq.delete(a.id));
   }
@@ -1056,9 +1063,9 @@ async function doImport(silent = false) {
       const key = norm(f.name);
       const old = byName.get(key);
       if (old) {
-        // Apps CodeNext que tinham sido importadas como "Windows" (ex.: o Kelvio) passam a CodeNext.
+        // Apps CodeNext que tinham sido importadas como "Windows" ou "Minhas" (ex.: Kelvio, Game Hub) passam a CodeNext.
         const own = CODENEXT_APPS.find(([re]) => re.test(old.name));
-        if (own && old.source === 'windows') { old.source = 'codenext'; old.category = own[1]; }
+        if (own && (old.source === 'windows' || old.source === 'user')) { old.source = 'codenext'; old.category = own[1]; }
         if (f.source === old.source || f.source === 'steam' || f.source === 'epic' || f.source === 'rockstar') {
           if (f.dir) old.dir = f.dir;
           if (f.appid) old.appid = f.appid;
