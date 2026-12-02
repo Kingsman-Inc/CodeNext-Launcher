@@ -1,7 +1,7 @@
 {
   "name": "codenext-launcher",
   "private": true,
-  "version": "1.2.4",
+  "version": "1.2.5",
   "description": "CodeNext Launcher. Instalador e desinstalador: os da CodeNext (apps/codenext-setup do monorepo CodeNext, regra 5 do SERVER_RULES.md).",
   "scripts": {
     "tauri": "tauri",

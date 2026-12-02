@@ -1546,6 +1546,9 @@ fn tracker(app: tauri::AppHandle) {
         // Se o PC esteve a dormir, não conta o tempo em que esteve suspenso.
         let dt = last.elapsed().as_secs().clamp(1, 15);
         last = Instant::now();
+        // Exceção: com o Game Hub aberto o quadro de FPS fica sempre escondido (vale para qualquer forma de o abrir).
+        let procs = running_paths();
+        overlay::set_suppressed(overlay::game_hub_running(procs.iter()));
         let watches = match WATCH.lock() {
             Ok(g) => g.clone(),
             Err(_) => continue,
@@ -1553,7 +1556,6 @@ fn tracker(app: tauri::AppHandle) {
         if watches.is_empty() {
             continue;
         }
-        let procs = running_paths();
         let running: Vec<String> = watches
             .iter()
             .filter(|w| {
