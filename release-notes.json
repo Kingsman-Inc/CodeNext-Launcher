@@ -1,4 +1,8 @@
 {
+  "1.2.6": [
+    "Game Hub is now listed as a CodeNext app, in the CodeNext source",
+    "App icons refresh when an app is updated, so Game Hub shows its new icon"
+  ],
   "1.2.5": [
     "The FPS overlay never shows while Game Hub is open",
     "Game Hub is no longer treated as a game by the overlay"

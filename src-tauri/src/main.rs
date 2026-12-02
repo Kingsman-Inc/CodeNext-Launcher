@@ -349,7 +349,7 @@ const START_EXACT: &[&str] = &[
 /// Executáveis que existem só para instalar, atualizar ou ajudar outro programa.
 const EXE_SKIP: &[&str] = &["uninstall", "unins0", "setup", "install", "updater", "crashreport", "crashhandler", "vc_redist", "vcredist", "repair", "helper"];
 /// Apps CodeNext nunca são filtradas (o "Setup" delas é uma app).
-const KEEP_NAMES: &[&str] = &["codenext", "codenest", "kelvio", "vibri", "zyntra", "serralharia", "volttrix", "kings hub", "kingshub", "fan control"];
+const KEEP_NAMES: &[&str] = &["codenext", "codenest", "kelvio", "vibri", "zyntra", "serralharia", "volttrix", "kings hub", "kingshub", "fan control", "game hub"];
 
 /// Um atalho do Menu Iniciar é uma app a sério? Documentos, pastas, desinstaladores e atalhos
 /// para ficheiros soltos não são. Sem destino legível (atalhos MSI), fica pelo nome.
@@ -952,6 +952,17 @@ fn extract_icons(dir: &Path, todo: &[(String, PathBuf)]) {
         .output();
 }
 
+/// Chave da cache de ícones: o caminho e, se o ficheiro existir, o tamanho e a data. Assim, quando uma app é
+/// atualizada e muda de ícone, o Launcher extrai o novo em vez de mostrar para sempre o antigo.
+fn icon_cache_key(src: &str) -> u64 {
+    let mut key = src.to_lowercase();
+    if let Ok(m) = fs::metadata(src) {
+        let secs = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        key.push_str(&format!("|{}|{secs}", m.len()));
+    }
+    fnv(&key)
+}
+
 #[tauri::command]
 async fn load_images(items: Vec<ImgReq>) -> Result<HashMap<String, String>, String> {
     let dir = data_dir()?.join("icons3");
@@ -977,7 +988,7 @@ async fn load_images(items: Vec<ImgReq>) -> Result<HashMap<String, String>, Stri
             if !store && (is_uri(&src) || !Path::new(&src).exists()) {
                 continue;
             }
-            let png = dir.join(format!("{:016x}.png", fnv(&src.to_lowercase())));
+            let png = dir.join(format!("{:016x}.png", icon_cache_key(&src)));
             if !png.exists() && queued.insert(png.clone()) {
                 todo.push((src, png.clone()));
             }
@@ -3878,6 +3889,17 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn icon_cache_key_changes_when_the_file_changes() {
+        let f = std::env::temp_dir().join(format!("cn-icon-key-{}.exe", std::process::id()));
+        std::fs::write(&f, b"one").unwrap();
+        let a = super::icon_cache_key(&f.display().to_string());
+        std::fs::write(&f, b"a different, longer file").unwrap();
+        let b = super::icon_cache_key(&f.display().to_string());
+        let _ = std::fs::remove_file(&f);
+        assert_ne!(a, b);
+        assert_eq!(super::icon_cache_key(r"C:\nope\x.exe"), super::icon_cache_key(r"c:\NOPE\x.exe"));
+    }
     use super::*;
 
     #[test]
