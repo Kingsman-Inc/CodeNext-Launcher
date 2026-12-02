@@ -1,4 +1,8 @@
 {
+  "1.2.5": [
+    "The FPS overlay never shows while Game Hub is open",
+    "Game Hub is no longer treated as a game by the overlay"
+  ],
   "1.2.4": [
     "Updates now run through the CodeNext installer, silently, so Windows always shows the right version",
     "The portable zip still updates by itself"

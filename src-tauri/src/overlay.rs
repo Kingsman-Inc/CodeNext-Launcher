@@ -84,6 +84,10 @@ struct LiveStats {
 }
 
 static OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+// Exceção: com o Game Hub aberto o quadro de FPS nunca aparece, seja qual for a configuração (ver `set_suppressed`).
+static SUPPRESSED: AtomicBool = AtomicBool::new(false);
+// O que a UI pediu (visible || draggable), independentemente da exceção.
+static WANTED: AtomicBool = AtomicBool::new(false);
 static FPS_VAL: AtomicU32 = AtomicU32::new(0);
 static MS_X10: AtomicU32 = AtomicU32::new(0);
 static CFG_STATE: OnceLock<Mutex<OverlayCfg>> = OnceLock::new();
@@ -168,7 +172,9 @@ fn ensure_started(app: &tauri::AppHandle) {
 #[tauri::command]
 pub fn overlay_set(app: tauri::AppHandle, cfg: OverlayCfg) -> Result<(), String> {
     ensure_started(&app);
-    let active = cfg.visible || cfg.draggable;
+    let wanted = cfg.visible || cfg.draggable;
+    WANTED.store(wanted, Ordering::SeqCst);
+    let active = wanted && !SUPPRESSED.load(Ordering::SeqCst);
     {
         let mut g = cfg_lock().lock().unwrap_or_else(|e| e.into_inner());
         *g = cfg;
@@ -181,6 +187,26 @@ pub fn overlay_set(app: tauri::AppHandle, cfg: OverlayCfg) -> Result<(), String>
         }
     }
     Ok(())
+}
+
+/// Liga/desliga a exceção do Game Hub: enquanto estiver `true` o quadro fica escondido; ao voltar a `false`
+/// regressa ao que a UI tinha pedido. Chamado pelo vigia de processos do Launcher.
+pub fn set_suppressed(on: bool) {
+    if SUPPRESSED.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    set_active(WANTED.load(Ordering::SeqCst) && !on);
+    let hwnd = *hwnd_lock().lock().unwrap_or_else(|e| e.into_inner());
+    if hwnd != 0 {
+        unsafe {
+            PostMessageW(hwnd, WM_USER_SYNC, 0, 0);
+        }
+    }
+}
+
+/// `true` se algum dos processos em execução é o Game Hub (`game-hub.exe`). Recebe caminhos em minúsculas.
+pub fn game_hub_running<'a>(paths: impl IntoIterator<Item = &'a String>) -> bool {
+    paths.into_iter().any(|p| p.rsplit(['\\', '/']).next() == Some("game-hub.exe"))
 }
 
 pub fn shutdown() {
@@ -1407,5 +1433,18 @@ fn overlay_window_thread() {
         if let Ok(mut g) = hwnd_lock().lock() {
             *g = 0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_game_hub_only_by_exact_exe_name() {
+        let yes = vec![r"c:\users\x\appdata\local\game hub\game-hub.exe".to_string()];
+        assert!(game_hub_running(&yes));
+        let no = vec![r"c:\games\not-game-hub.exe".to_string(), r"c:\games\game-hub.exe.bak".to_string(), r"c:\a\game-hub\other.exe".to_string()];
+        assert!(!game_hub_running(&no));
     }
 }

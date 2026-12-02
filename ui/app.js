@@ -1835,7 +1835,7 @@ function hwModel() {
 }
 
 const isGameApp = (a) => a.source === 'steam' || a.source === 'epic' || a.category === 'games';
-const NOT_A_GAME = /launcher|^steam$|^xbox|media player|gog galaxy|^ea app|ubisoft connect|battle\.net|riot client|^origin$/i;
+const NOT_A_GAME = /game ?hub|launcher|^steam$|^xbox|media player|gog galaxy|^ea app|ubisoft connect|battle\.net|riot client|^origin$/i;
 function perfGames() {
   return store.apps.filter((a) => isGameApp(a) && !NOT_A_GAME.test(a.name)).sort((a, b) => b.playtime - a.playtime || a.name.localeCompare(b.name, I18N.locale));
 }
