@@ -73,7 +73,7 @@ const SOURCES = {
 const CODENEXT_APPS = [
   [/next ?browser/i, 'web'], [/codenext.*(ide|studio)|^code ?next$/i, 'dev'], [/fan ?control/i, 'system'],
   [/kings? ?(hub|net)/i, 'social'], [/zyntra|flowdesk/i, 'prod'], [/serralharia ?civil|or[çc]amentos/i, 'prod'], [/vibri/i, 'media'],
-  [/games? ?hub/i, 'tools'], [/boostora/i, 'system'], [/kelvio/i, 'media'], [/volttrix/i, 'tools'], [/code(nest|next) ?monitor/i, 'system'],
+  [/games? ?(hub|radar)/i, 'tools'], [/boostora/i, 'system'], [/kelvio/i, 'media'], [/volttrix/i, 'tools'], [/code(nest|next) ?monitor/i, 'system'],
   [/code(next|nest) ?setup/i, 'tools'], [/codenext/i, 'tools'],
 ];
 

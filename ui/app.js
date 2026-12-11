@@ -492,7 +492,7 @@ function featured() {
 }
 
 /* Apps CodeNext → nome da pasta no site thecodenext.com/apps/<slug>/ */
-const OFFICIAL_SLUGS = [[/^kelvio$/i, 'kelvio'], [/^vibri$/i, 'vibri'], [/^volttrix$/i, 'volttrix'], [/^(zyntra|flowdesk)$/i, 'zyntra'], [/^(serralharia ?civil|or[çc]amentos)$/i, 'app-orcamentos'], [/^games? ?hub$/i, 'game-hub'], [/^boostora$/i, 'boostora'], [/^codenext ?launcher$/i, 'codenext-launcher'], [/^kings? ?hub$/i, 'kings-hub-app'], [/^fan ?control$/i, 'fan-control-app']];
+const OFFICIAL_SLUGS = [[/^kelvio$/i, 'kelvio'], [/^vibri$/i, 'vibri'], [/^volttrix$/i, 'volttrix'], [/^(zyntra|flowdesk)$/i, 'zyntra'], [/^(serralharia ?civil|or[çc]amentos)$/i, 'app-orcamentos'], [/^games? ?hub$/i, 'game-hub'], [/^games? ?radar$/i, 'games-radar'], [/^boostora$/i, 'boostora'], [/^codenext ?launcher$/i, 'codenext-launcher'], [/^kings? ?hub$/i, 'kings-hub-app'], [/^fan ?control$/i, 'fan-control-app']];
 const officialSlug = (a) => (a.source === 'codenext' ? OFFICIAL_SLUGS.find(([re]) => re.test(a.name.trim()))?.[1] : null) || null;
 /* Jogos de outras lojas (Epic, Rockstar…) que também existem na Steam: ligam-se pelo nome e usam o mesmo material oficial. */
 const STEAM_MEDIA = [[/^rocket league$/i, '252950'], [/^grand theft auto v enhanced$/i, '3240220'], [/^grand theft auto v( legacy)?$|^gta ?v$/i, '271590']];

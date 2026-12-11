@@ -349,7 +349,7 @@ const START_EXACT: &[&str] = &[
 /// Executáveis que existem só para instalar, atualizar ou ajudar outro programa.
 const EXE_SKIP: &[&str] = &["uninstall", "unins0", "setup", "install", "updater", "crashreport", "crashhandler", "vc_redist", "vcredist", "repair", "helper"];
 /// Apps CodeNext nunca são filtradas (o "Setup" delas é uma app).
-const KEEP_NAMES: &[&str] = &["codenext", "codenest", "kelvio", "vibri", "zyntra", "serralharia", "volttrix", "kings hub", "kingshub", "fan control", "game hub", "games hub", "boostora"];
+const KEEP_NAMES: &[&str] = &["codenext", "codenest", "kelvio", "vibri", "zyntra", "serralharia", "volttrix", "kings hub", "kingshub", "fan control", "game hub", "games hub", "games radar", "boostora"];
 
 /// Um atalho do Menu Iniciar é uma app a sério? Documentos, pastas, desinstaladores e atalhos
 /// para ficheiros soltos não são. Sem destino legível (atalhos MSI), fica pelo nome.
