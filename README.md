@@ -47,10 +47,10 @@ A GNU build needs `WebView2Loader.dll` next to the `.exe`. An MSVC build links i
 
 ## CodeNext server
 
-The Launcher talks to the central CodeNext server (`codenest-server-production.up.railway.app`), the same one the other CodeNext apps use.
+The Launcher talks to the central CodeNext server (`api.thecodenext.com`), the same one the other CodeNext apps use.
 
 - **Updates**: channel `codenext-launcher/desktop`. Releases live in `Kingsman-Inc/CodeNest` with the tag `codenext-launcher-desktop-vX.Y.Z` and three files: `CodeNext-Launcher-X.Y.Z.exe` (used for self-update), `CodeNext-Launcher-X.Y.Z.exe.sha256` and `CodeNext-Launcher-X.Y.Z-portable.zip` (the website download).
-- **Beta channel**: the same API on the beta server (`codenest-server-beta-production.up.railway.app`), with tags `codenext-launcher-desktop-beta-vX.Y.Z-beta.N` (pre-releases with the same three files). The Launcher only asks it when beta versions are turned on, and only trusts download links from the two CodeNext servers.
+- **Beta channel**: the same API on the beta server (`beta.thecodenext.com`), with tags `codenext-launcher-desktop-beta-vX.Y.Z-beta.N` (pre-releases with the same three files). The Launcher only asks it when beta versions are turned on, and only trusts download links from the two CodeNext servers.
 - **Community channel**: `codenext-launcher/community` on the same server, fed by the community-builds service (submit a link to a GitHub release of your fork; see the CodeNext repository, `apps/community-builds`). Only asked when community builds are turned on.
 - **Visible connection**: Settings › About › "CodeNext server connection" shows the status, latency, published version and this device's registration.
 

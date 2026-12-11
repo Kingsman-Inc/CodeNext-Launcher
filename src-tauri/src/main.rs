@@ -2177,7 +2177,7 @@ fn load_preview(path: String) -> Result<String, String> {
 /// público. Guarda em `previews\` e nas aberturas seguintes não usa rede. Só se envia o nome da app.
 fn official_host_ok(u: &str) -> bool {
     u.starts_with("https://")
-        && u.split('/').nth(2).is_some_and(|h| h == "www.thecodenext.com" || h == "thecodenext.com" || h == "codenest-server-production.up.railway.app")
+        && u.split('/').nth(2).is_some_and(|h| h == "www.thecodenext.com" || h == "thecodenext.com" || h == "api.thecodenext.com")
 }
 
 fn is_mp4(b: &[u8]) -> bool {
@@ -2200,7 +2200,7 @@ async fn official_preview(slug: String) -> Result<Option<String>, String> {
     let mut urls: Vec<String> = vec![];
     // 1) o catálogo público diz qual é o ficheiro certo
     if let Ok(o) = Command::new("curl.exe")
-        .args(["-sS", "--max-time", "10", "https://codenest-server-production.up.railway.app/catalog/apps"])
+        .args(["-sS", "--max-time", "10", "https://api.thecodenext.com/catalog/apps"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
     {
@@ -3077,7 +3077,7 @@ async fn steam_find(name: String) -> Result<Option<String>, String> {
 // ---------------------------------------------------------------------------
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-const UPDATE_ORIGIN: &str = "https://codenest-server-production.up.railway.app";
+const UPDATE_ORIGIN: &str = "https://api.thecodenext.com";
 const UPDATE_PATH: &str = "/updates/codenext-launcher/desktop";
 
 /// Servidor de atualizações. Só os testes podem apontar para 127.0.0.1 (variável CODENEXT_UPDATE_BASE).
@@ -3088,7 +3088,7 @@ fn update_origin() -> String {
     }
 }
 
-const BETA_ORIGIN: &str = "https://codenest-server-beta-production.up.railway.app";
+const BETA_ORIGIN: &str = "https://beta.thecodenext.com";
 
 /// Servidor beta (mesma API do de produção, só com as pré-versões). Só os testes podem apontar para 127.0.0.1.
 fn beta_origin() -> String {
@@ -3494,7 +3494,7 @@ async fn official_shots(slug: String) -> Result<Vec<String>, String> {
     }
     // O catálogo diz quais são; senão, os nomes que o site usa.
     let mut urls: Vec<String> = vec![];
-    if let Some(b) = http_bytes("https://codenest-server-production.up.railway.app/catalog/apps", 3_000_000) {
+    if let Some(b) = http_bytes("https://api.thecodenext.com/catalog/apps", 3_000_000) {
         if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&b) {
             if let Some(app) = v.as_array().and_then(|a| a.iter().find(|x| x["slug"].as_str() == Some(slug.as_str()))) {
                 for u in app["screenshot_urls"].as_array().into_iter().flatten().filter_map(|u| u.as_str()) {
@@ -4071,7 +4071,7 @@ mod tests {
     #[test]
     fn official_media_checks() {
         assert!(official_host_ok("https://www.thecodenext.com/apps/kelvio/preview.mp4"));
-        assert!(official_host_ok("https://codenest-server-production.up.railway.app/fan-control-app/media/preview.mp4"));
+        assert!(official_host_ok("https://api.thecodenext.com/fan-control-app/media/preview.mp4"));
         assert!(!official_host_ok("https://thecodenext.com.evil.test/x.mp4"));
         assert!(!official_host_ok("http://www.thecodenext.com/x.mp4"));
         assert!(!official_host_ok("https://evil.test/www.thecodenext.com/x.mp4"));

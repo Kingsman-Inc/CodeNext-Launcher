@@ -1,4 +1,9 @@
 {
+  "1.2.7": [
+    "Fix: the Launcher update check now uses the public CodeNext servers (api.thecodenext.com / beta.thecodenext.com). Older versions cannot see updates, so install this one manually once",
+    "CodeNext now appears as the publisher of the Launcher",
+    "Boostora (game booster) is listed as a CodeNext app, in the CodeNext source"
+  ],
   "1.2.6": [
     "Game Hub is now listed as a CodeNext app, in the CodeNext source",
     "App icons refresh directly from the .exe when an app is updated (even via Start Menu shortcuts), so Game Hub shows its new icon",
